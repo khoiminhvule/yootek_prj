@@ -1,0 +1,53 @@
+{
+  "name": "stem-iot-platform",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Trạm Quan Trắc STEM IoT & 3D Diorama Platform — Kịch bản #11 (THCS)",
+  "scripts": {
+    "db:start": "node server/src/db/postgresServer.js start",
+    "db:stop": "node server/src/db/postgresServer.js stop",
+    "db:status": "node server/src/db/postgresServer.js status",
+    "db:validate": "prisma validate --schema=server/prisma/schema.prisma",
+    "db:generate": "prisma generate --schema=server/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --name init_postgres --schema=server/prisma/schema.prisma",
+    "db:seed": "node server/prisma/seed.js",
+    "server": "node server/index.js",
+    "dev:client": "vite",
+    "dev": "concurrently -k -n API,WEB -c cyan,green \"node server/index.js\" \"vite\"",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:phase1": "vitest run server/tests/phase1.seed.test.js",
+    "test:phase2": "vitest run server/tests/phase2.services.test.js",
+    "test:phase3": "vitest run server/tests/phase3.api.test.js",
+    "test:phase45": "vitest run server/tests/phase45.mqtt.test.js",
+    "test:phase6": "vitest run server/tests/phase6.sim.test.js",
+    "test:e2e": "node server/tests/phase6.e2e.mjs",
+    "test": "vitest run --no-file-parallelism"
+  },
+  "prisma": {
+    "schema": "server/prisma/schema.prisma",
+    "seed": "node server/prisma/seed.js"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.5.0",
+    "aedes": "^0.51.3",
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.10",
+    "embedded-postgres": "^18.6.0-beta.19",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.4",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.23.1",
+    "three": "^0.187.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "playwright-core": "^1.65.1",
+    "prisma": "^6.5.0",
+    "supertest": "^7.0.0",
+    "vite": "^7.3.8",
+    "vitest": "^3.0.0"
+  }
+}

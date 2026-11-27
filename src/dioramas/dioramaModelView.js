@@ -1,0 +1,684 @@
+import {
+  catalogApi,
+  dioramasApi,
+  escapeHtml,
+  showToast,
+  sseClient
+} from "../api/client.js";
+import { aqiBadgeMeta, computeAqi, formatLcd1602Lines } from "../data/scenario11.js";
+import { StationScene3D } from "../scene/station3d.js";
+import {
+  createToggleController,
+  deviceTypeIcon,
+  formatDeviceSummary,
+  isToggleableActuator
+} from "./deviceUiHelper.js";
+
+export function renderDioramaModelView(container, { params, mode = "view" }) {
+  const dioramaId = params.id;
+  let viewData = null;
+  let allTopics = [];
+  let scene3d = null;
+  let glbMeta = { objectNames: [], clipNames: [] };
+  let selectedObjectName = "";
+  let activeTopic = null;
+  let lcdPage = 0;
+
+  // Live sensor stimulus local state synced with sliders
+  const stim = { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 };
+
+  const toggleCtrl = createToggleController({ onUpdate: updateDynamicSections });
+
+  function syncStimFromDevices() {
+    const devs = viewData?.devices || [];
+    const byType = Object.fromEntries(devs.map((d) => [d.deviceType, d]));
+    if (byType.DUST_PM25?.attributes?.value !== undefined) stim.pm25 = Number(byType.DUST_PM25.attributes.value);
+    if (byType.CO2_SENSOR?.attributes?.value !== undefined) stim.co2 = Number(byType.CO2_SENSOR.attributes.value);
+    if (byType.TEMP_HUMIDITY?.attributes?.temp !== undefined) stim.temp = Number(byType.TEMP_HUMIDITY.attributes.temp);
+    if (byType.TEMP_HUMIDITY?.attributes?.humidity !== undefined) stim.humidity = Number(byType.TEMP_HUMIDITY.attributes.humidity);
+  }
+
+  function renderShell() {
+    container.innerHTML = `
+      <div class="page-container">
+        <div class="page-header">
+          <div>
+            <div class="row-wrap" style="font-size:0.85rem;margin-bottom:0.2rem">
+              <a href="/dioramas" data-link>← Sa bàn</a>
+              <span>/</span>
+              <a href="/dioramas/${encodeURIComponent(dioramaId)}" data-link id="dio-back-name">Chi tiết</a>
+            </div>
+            <h1 class="page-title" id="dio-title">
+              ${mode === "view" ? "Xem Sa bàn 3D Trực tiếp" : "Cấu hình Mô hình 3D (.GLB) & Bindings"}
+            </h1>
+          </div>
+          <div class="row-wrap">
+            <a class="btn ${mode === "view" ? "btn-primary" : ""}" href="/dioramas/${encodeURIComponent(dioramaId)}/view" data-link>👁 Chế độ Xem 3D</a>
+            <a class="btn ${mode === "model" ? "btn-primary" : ""}" href="/dioramas/${encodeURIComponent(dioramaId)}/model" data-link>🧩 Cấu hình .GLB</a>
+            <a class="btn btn-success" href="/simulation?dioramaId=${encodeURIComponent(dioramaId)}" data-link>🧪 Mở Xưởng Lập trình</a>
+          </div>
+        </div>
+
+        <div class="diorama-view-layout">
+          <div style="display:flex;flex-direction:column;gap:0.9rem;min-width:0">
+            <div class="viewport-box" id="diorama-3d-stage">
+              <div class="viewport-overlay-top">
+                <div class="camera-bar">
+                  <button class="cam-btn" type="button" data-cam="overview">🏠 Toàn cảnh Trạm</button>
+                  <button class="cam-btn" type="button" data-cam="lcd">🖥 Cận cảnh LCD & Cảm biến</button>
+                  <button class="cam-btn" type="button" data-cam="board">🔌 Bo mạch ESP32</button>
+                </div>
+                <div class="row-wrap">
+                  <span id="live-aqi-pill" class="aqi-pill aqi-good">AQI: —</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="padding:0.75rem 1rem">
+              <div class="row-wrap" style="justify-content:space-between;align-items:center">
+                <div class="row-wrap">
+                  <div class="lcd-widget" id="live-lcd">
+                    <div class="lcd-line">Tram Quan Trac  </div>
+                    <div class="lcd-line">PM:38 CO2:520   </div>
+                  </div>
+                  <div style="font-size:0.82rem;color:var(--text-muted)">
+                    <div><strong>Màn hình LCD 1602 (I2C 0x27)</strong></div>
+                    <div>Nhấn trực tiếp các bộ phận trên mô hình 3D để mở bài học STEM.</div>
+                  </div>
+                </div>
+                ${
+                  mode === "view"
+                    ? `<button class="btn btn-sm" type="button" data-action="pulse-button">🔘 Nhấn nút kiểm tra (DI1)</button>`
+                    : ""
+                }
+              </div>
+            </div>
+
+            ${
+              mode === "view"
+                ? `<div class="card">
+                    <div class="card-header">
+                      <h2 class="card-title">🎛 Tiêm giá trị môi trường thực tế (MQTT down/sim → Virtual ESP32)</h2>
+                      <div class="row-wrap">
+                        <button class="btn btn-sm" type="button" data-preset="clean">🌿 Sạch (38/520)</button>
+                        <button class="btn btn-sm" type="button" data-preset="warn">⚠ Cảnh báo (125/1150)</button>
+                        <button class="btn btn-sm btn-danger" type="button" data-preset="danger">🚨 Nguy hại (185/1650)</button>
+                      </div>
+                    </div>
+                    <div class="stimuli-grid">
+                      <div class="slider-card">
+                        <div class="slider-head"><span>Bụi mịn PM2.5</span><span class="mono" id="val-pm25">38.5 µg/m³</span></div>
+                        <input type="range" min="0" max="500" step="1" value="38.5" data-stim="pm25" />
+                      </div>
+                      <div class="slider-card">
+                        <div class="slider-head"><span>Khí CO₂</span><span class="mono" id="val-co2">520 ppm</span></div>
+                        <input type="range" min="400" max="5000" step="10" value="520" data-stim="co2" />
+                      </div>
+                      <div class="slider-card">
+                        <div class="slider-head"><span>Nhiệt độ</span><span class="mono" id="val-temp">27.8 °C</span></div>
+                        <input type="range" min="0" max="50" step="0.5" value="27.8" data-stim="temp" />
+                      </div>
+                      <div class="slider-card">
+                        <div class="slider-head"><span>Độ ẩm</span><span class="mono" id="val-humidity">64 %RH</span></div>
+                        <input type="range" min="20" max="100" step="1" value="64" data-stim="humidity" />
+                      </div>
+                    </div>
+                  </div>`
+                : renderModelUploadBox()
+            }
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:0.9rem" id="right-sidebar">
+            ${mode === "view" ? `<div class="card" id="live-devices-card">Đang tải...</div><div id="topic-drawer"></div>` : `<div id="model-bindings-panel">Đang tải...</div>`}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderModelUploadBox() {
+    return `
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📦 Tải lên mô hình 3D (.GLB tối đa 50 MB)</h2>
+          <button class="btn btn-sm btn-danger" type="button" data-action="reset-model">Khôi phục Trạm mặc định</button>
+        </div>
+        <form class="row-wrap" data-form="upload-glb">
+          <input class="input" style="flex:1" type="file" name="file" accept=".glb" required />
+          <button class="btn btn-primary" type="submit">⬆ Tải .GLB lên Sa bàn</button>
+        </form>
+        <p style="font-size:0.78rem;color:var(--text-light);margin:0.5rem 0 0">
+          Mặc định dùng mô hình 3D Procedural Trạm quan trắc môi trường. Khi tải tệp <code>.glb</code>, hệ thống tự trích xuất danh sách Mesh & AnimationClip để gắn với thiết bị.
+        </p>
+      </div>
+    `;
+  }
+
+  function updateDynamicSections() {
+    if (!viewData) return;
+
+    const titleEl = document.getElementById("dio-title");
+    const backEl = document.getElementById("dio-back-name");
+    if (backEl) backEl.textContent = viewData.name;
+    if (titleEl) {
+      titleEl.textContent =
+        mode === "view" ? `${viewData.name} — 3D Trực tiếp` : `${viewData.name} — Cấu hình Mô hình 3D`;
+    }
+
+    // Update HUD & LCD
+    const aqi = computeAqi(stim.pm25, stim.co2);
+    const meta = aqiBadgeMeta(aqi.score);
+    const aqiPill = document.getElementById("live-aqi-pill");
+    if (aqiPill) {
+      aqiPill.className = `aqi-pill ${meta.cls}`;
+      aqiPill.textContent = `AQI ${aqi.score} · ${meta.label} (PM2.5 ${Math.round(stim.pm25)} · CO₂ ${Math.round(stim.co2)})`;
+    }
+
+    const lcdDev = (viewData.devices || []).find((d) => d.deviceType === "LCD_1602");
+    const lcdLines = lcdDev?.attributes?.line1
+      ? [lcdDev.attributes.line1, lcdDev.attributes.line2 ?? ""]
+      : formatLcd1602Lines({ lcdGreeting: viewData.lcdGreeting, ...stim, page: lcdPage });
+
+    const lcdEl = document.getElementById("live-lcd");
+    if (lcdEl) {
+      lcdEl.innerHTML = `
+        <div class="lcd-line">${escapeHtml(String(lcdLines[0] ?? "").slice(0, 16).padEnd(16, " "))}</div>
+        <div class="lcd-line">${escapeHtml(String(lcdLines[1] ?? "").slice(0, 16).padEnd(16, " "))}</div>
+      `;
+    }
+
+    // Update slider readouts in /view
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    setText("val-pm25", `${stim.pm25.toFixed(1)} µg/m³`);
+    setText("val-co2", `${Math.round(stim.co2)} ppm`);
+    setText("val-temp", `${stim.temp.toFixed(1)} °C`);
+    setText("val-humidity", `${Math.round(stim.humidity)} %RH`);
+
+    for (const [key, val] of Object.entries(stim)) {
+      const input = container.querySelector(`input[data-stim="${key}"]`);
+      if (input && document.activeElement !== input) {
+        input.value = String(val);
+      }
+    }
+
+    scene3d?.syncDeviceBindings({
+      devices: viewData.devices || [],
+      bindings: viewData.bindings || [],
+      animationBindings: viewData.animationBindings || []
+    });
+
+    if (mode === "view") {
+      renderLiveDevicesCard();
+      renderTopicDrawer();
+    } else {
+      renderModelBindingsPanel();
+    }
+  }
+
+  function renderLiveDevicesCard() {
+    const el = document.getElementById("live-devices-card");
+    if (!el || !viewData) return;
+
+    el.innerHTML = `
+      <div class="card-header">
+        <h2 class="card-title">⚡ Thiết bị trực tiếp (${viewData.devices.length})</h2>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:0.55rem">
+        ${viewData.devices
+          .map((dev) => {
+            const canToggle = isToggleableActuator(dev);
+            const ui = canToggle ? toggleCtrl.getUiState(dev) : null;
+            return `
+            <div style="border:1px solid var(--border);border-radius:8px;padding:0.55rem 0.65rem;background:var(--surface-alt)" data-device-row="${escapeHtml(dev.slug || dev.id)}">
+              <div class="row-wrap" style="justify-content:space-between;margin-bottom:0.25rem">
+                <a href="/devices/${encodeURIComponent(dev.id)}" data-link style="font-weight:700;font-size:0.86rem">
+                  ${deviceTypeIcon(dev.deviceType)} ${escapeHtml(dev.name)}
+                </a>
+                ${
+                  ui
+                    ? `<span class="badge ${ui.badgeClass}" data-badge-slug="${escapeHtml(dev.slug || dev.id)}">${ui.badgeText}</span>`
+                    : `<span class="badge badge-off">${dev.kind}</span>`
+                }
+              </div>
+              <div class="mono" style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.35rem">
+                ${formatDeviceSummary(dev)}
+              </div>
+              ${
+                ui
+                  ? `<div class="row-wrap" style="justify-content:flex-end">
+                      <button class="btn btn-sm ${ui.btnClass || ""}" type="button" data-action="toggle-device" data-dev-id="${escapeHtml(dev.id)}" ${ui.disabled ? "disabled" : ""}>
+                        ${ui.btnText}
+                      </button>
+                    </div>`
+                  : ""
+              }
+            </div>`;
+          })
+          .join("")}
+      </div>
+    `;
+  }
+
+  function renderTopicDrawer() {
+    const el = document.getElementById("topic-drawer");
+    if (!el) return;
+    if (!activeTopic) {
+      el.innerHTML = `
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom:0.35rem">📚 Kiến thức STEM 3D</h3>
+          <p style="font-size:0.83rem;color:var(--text-muted);margin:0">
+            Nhấn vào cảm biến bụi mịn, CO₂, DHT11, LCD 1602 hoặc quạt trên mô hình 3D để xem giới thiệu thiết bị.
+          </p>
+        </div>`;
+      return;
+    }
+
+    el.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">📖 ${escapeHtml(activeTopic.title)}</h3>
+          <button class="btn btn-sm" type="button" data-action="close-topic">✕</button>
+        </div>
+        <p style="font-size:0.85rem;margin:0 0 0.65rem">${escapeHtml(activeTopic.summary || "")}</p>
+        ${
+          activeTopic.principle
+            ? `<div class="alert alert-info" style="margin-bottom:0.65rem;font-size:0.8rem">
+                <strong>Hiểu nhanh:</strong> ${escapeHtml(activeTopic.principle)}
+              </div>`
+            : ""
+        }
+        ${
+          (activeTopic.components || []).length > 0
+            ? `<div style="font-size:0.82rem">
+                <strong>Thành phần chính:</strong>
+                <ul style="margin:0.3rem 0 0;padding-left:1.15rem">
+                  ${activeTopic.components
+                    .map((c) => `<li><strong>${escapeHtml(c.name)}:</strong> ${escapeHtml(c.description || "")}</li>`)
+                    .join("")}
+                </ul>
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function renderModelBindingsPanel() {
+    const el = document.getElementById("model-bindings-panel");
+    if (!el || !viewData) return;
+
+    const knownObjects = [
+      ...new Set([
+        ...glbMeta.objectNames,
+        "Station_DustSensor",
+        "Station_CO2Sensor",
+        "Station_DHT11",
+        "Station_Button",
+        "Station_LCD1602",
+        "Station_PurifierFan",
+        "Station_AlertLED",
+        "Station_Buzzer",
+        ...(viewData.bindings || []).map((b) => b.objectName)
+      ])
+    ];
+
+    const knownClips = [
+      ...new Set([
+        ...glbMeta.clipNames,
+        "Fan_Spin",
+        "AlertLED_Glow",
+        "Buzzer_Ring",
+        "LCD_Update",
+        ...(viewData.animationBindings || []).map((a) => a.clipName)
+      ])
+    ];
+
+    const devById = Object.fromEntries(viewData.devices.map((d) => [d.id, d]));
+    const topicById = Object.fromEntries(allTopics.map((t) => [t.id, t]));
+
+    el.innerHTML = `
+      <div class="card" style="margin-bottom:0.85rem">
+        <div class="card-header">
+          <h3 class="card-title">🔗 Gắn Mesh 3D → Thiết bị</h3>
+        </div>
+        <form class="form-grid" data-form="bind-object">
+          <div class="field">
+            <label>Tên Node / Mesh 3D ${selectedObjectName ? `(đang chọn: ${escapeHtml(selectedObjectName)})` : ""}</label>
+            <select class="select mono" name="objectName">
+              ${knownObjects
+                .map(
+                  (name) =>
+                    `<option value="${escapeHtml(name)}" ${name === selectedObjectName ? "selected" : ""}>${escapeHtml(name)}</option>`
+                )
+                .join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Thiết bị điều khiển / hiển thị</label>
+            <select class="select" name="deviceId">
+              ${viewData.devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}</option>`).join("")}
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" type="submit">Lưu liên kết Mesh</button>
+        </form>
+
+        <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.35rem">
+          ${viewData.bindings
+            .map(
+              (b) => `
+            <div class="row-wrap" style="justify-content:space-between;font-size:0.8rem;border-bottom:1px solid var(--border);padding-bottom:0.25rem">
+              <span><code class="mono">${escapeHtml(b.objectName)}</code> → ${escapeHtml(devById[b.deviceId]?.name || b.deviceId)}</span>
+              <button class="btn btn-sm btn-danger" type="button" data-action="unbind-obj" data-obj="${escapeHtml(b.objectName)}">Gỡ</button>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:0.85rem">
+        <div class="card-header">
+          <h3 class="card-title">🎬 Gắn AnimationClip → Thiết bị</h3>
+        </div>
+        <form class="form-grid" data-form="bind-anim">
+          <div class="field">
+            <label>Clip Name</label>
+            <select class="select mono" name="clipName">
+              ${knownClips.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Thiết bị</label>
+              <select class="select" name="deviceId">
+                ${viewData.devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="field">
+              <label>Trigger</label>
+              <select class="select" name="trigger">
+                <option value="WHILE_ON">WHILE_ON</option>
+                <option value="ON_TURN_ON">ON_TURN_ON</option>
+                <option value="ON_TURN_OFF">ON_TURN_OFF</option>
+              </select>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" type="submit">Lưu Animation</button>
+        </form>
+        <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.35rem">
+          ${viewData.animationBindings
+            .map(
+              (a) => `
+            <div class="row-wrap" style="justify-content:space-between;font-size:0.8rem;border-bottom:1px solid var(--border);padding-bottom:0.25rem">
+              <span><code class="mono">${escapeHtml(a.clipName)}</code> (${escapeHtml(a.trigger)}) → ${escapeHtml(devById[a.deviceId]?.name || a.deviceId)}</span>
+              <button class="btn btn-sm btn-danger" type="button" data-action="unbind-anim" data-clip="${escapeHtml(a.clipName)}">Gỡ</button>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">📚 Gắn Mesh → Bài học STEM</h3>
+        </div>
+        <form class="form-grid" data-form="bind-topic">
+          <div class="field">
+            <label>Mesh 3D</label>
+            <select class="select mono" name="objectName">
+              ${knownObjects.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Chủ đề kiến thức</label>
+            <select class="select" name="topicId">
+              <option value="">-- Gỡ chủ đề --</option>
+              ${allTopics.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)}</option>`).join("")}
+            </select>
+          </div>
+          <button class="btn btn-primary btn-sm" type="submit">Lưu Chủ đề</button>
+        </form>
+        <div style="margin-top:0.65rem;display:flex;flex-direction:column;gap:0.25rem;font-size:0.78rem">
+          ${(viewData.objectTopics || [])
+            .map(
+              (ot) => `<div><code class="mono">${escapeHtml(ot.objectName)}</code> → ${escapeHtml(topicById[ot.topicId]?.title || ot.topicId)}</div>`
+            )
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  async function loadView({ loadModelIfGlb = false } = {}) {
+    try {
+      const requests = [dioramasApi.getView(dioramaId)];
+      if (mode === "model" && allTopics.length === 0) {
+        requests.push(catalogApi.listTopics());
+      }
+      const [v, topicsRes] = await Promise.all(requests);
+      viewData = v;
+      if (topicsRes?.data) allTopics = topicsRes.data;
+      syncStimFromDevices();
+
+      if (loadModelIfGlb && viewData.sceneType === "glb" && viewData.modelUrl && scene3d) {
+        try {
+          glbMeta = await scene3d.loadGlb(viewData.modelUrl);
+        } catch (err) {
+          showToast(`Không tải được tệp GLB: ${err.message}`, "warn");
+        }
+      }
+      updateDynamicSections();
+    } catch (err) {
+      showToast(err.message || "Không tải được giao diện 3D sa bàn.", "error");
+    }
+  }
+
+  let stimTimer = null;
+  function queueStimulus(payload) {
+    if (stimTimer) clearTimeout(stimTimer);
+    stimTimer = setTimeout(async () => {
+      try {
+        await dioramasApi.sendStimuli(dioramaId, payload);
+      } catch (err) {
+        showToast(err.message || "Không gửi được giá trị môi trường.", "error");
+      }
+    }, 90);
+  }
+
+  const onClick = async (e) => {
+    const camBtn = e.target.closest("[data-cam]");
+    if (camBtn) {
+      scene3d?.setPreset(camBtn.dataset.cam);
+      return;
+    }
+
+    const presetBtn = e.target.closest("[data-preset]");
+    if (presetBtn) {
+      const p = presetBtn.dataset.preset;
+      if (p === "clean") Object.assign(stim, { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 });
+      else if (p === "warn") Object.assign(stim, { pm25: 125, co2: 1150, temp: 30, humidity: 68 });
+      else if (p === "danger") Object.assign(stim, { pm25: 185, co2: 1650, temp: 33, humidity: 72 });
+      updateDynamicSections();
+      try {
+        await dioramasApi.sendStimuli(dioramaId, { ...stim });
+      } catch (err) {
+        showToast(err.message || "Không gửi được preset môi trường.", "error");
+      }
+      return;
+    }
+
+    const btn = e.target.closest("[data-action]");
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    if (action === "toggle-device") {
+      const dev = viewData?.devices?.find((d) => d.id === btn.dataset.devId);
+      if (dev) await toggleCtrl.toggle(dev);
+    } else if (action === "pulse-button") {
+      lcdPage = (lcdPage + 1) % 2;
+      scene3d?.updateState({ buttonPressed: true });
+      try {
+        await dioramasApi.sendStimuli(dioramaId, { buttonPress: true });
+        showToast("Đã nhấn nút chuyển trang LCD (DI1).", "info");
+      } catch (err) {
+        showToast(err.message || "Không gửi được xung DI1.", "error");
+      }
+    } else if (action === "close-topic") {
+      activeTopic = null;
+      renderTopicDrawer();
+    } else if (action === "reset-model") {
+      try {
+        await dioramasApi.deleteModel(dioramaId);
+        scene3d?.clearGlb();
+        glbMeta = { objectNames: [], clipNames: [] };
+        showToast("Đã khôi phục mô hình 3D Trạm quan trắc mặc định.", "success");
+        await loadView();
+      } catch (err) {
+        showToast(err.message || "Không khôi phục được mô hình.", "error");
+      }
+    } else if (action === "unbind-obj") {
+      try {
+        await dioramasApi.unbindObject(dioramaId, btn.dataset.obj);
+        showToast("Đã gỡ liên kết Mesh 3D.", "success");
+        await loadView();
+      } catch (err) {
+        showToast(err.message || "Không gỡ được liên kết Mesh.", "error");
+      }
+    } else if (action === "unbind-anim") {
+      try {
+        await dioramasApi.unbindAnimation(dioramaId, btn.dataset.clip);
+        showToast("Đã gỡ liên kết AnimationClip.", "success");
+        await loadView();
+      } catch (err) {
+        showToast(err.message || "Không gỡ được AnimationClip.", "error");
+      }
+    }
+  };
+
+  const onInput = (e) => {
+    const key = e.target?.dataset?.stim;
+    if (!key) return;
+    stim[key] = Number(e.target.value);
+    updateDynamicSections();
+    queueStimulus({ [key]: stim[key] });
+  };
+
+  const onSubmit = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const fd = new FormData(form);
+    try {
+      if (form.dataset.form === "upload-glb") {
+        const file = fd.get("file");
+        if (!file || !file.name) return;
+        const res = await dioramasApi.uploadModel(dioramaId, file);
+        showToast("Đã tải mô hình .GLB lên thành công.", "success");
+        if (res.modelUrl && scene3d) {
+          glbMeta = await scene3d.loadGlb(res.modelUrl);
+        }
+        await loadView();
+      } else if (form.dataset.form === "bind-object") {
+        await dioramasApi.bindObject(dioramaId, fd.get("objectName"), fd.get("deviceId"));
+        showToast("Đã gắn Mesh 3D vào thiết bị.", "success");
+        await loadView();
+      } else if (form.dataset.form === "bind-anim") {
+        await dioramasApi.bindAnimation(dioramaId, fd.get("clipName"), fd.get("deviceId"), fd.get("trigger"));
+        showToast("Đã gắn AnimationClip.", "success");
+        await loadView();
+      } else if (form.dataset.form === "bind-topic") {
+        const topicId = fd.get("topicId") || null;
+        await dioramasApi.bindTopic(dioramaId, fd.get("objectName"), topicId);
+        showToast("Đã cập nhật chủ đề STEM cho Mesh.", "success");
+        await loadView();
+      }
+    } catch (err) {
+      showToast(err.message || "Thao tác thất bại.", "error");
+    }
+  };
+
+  // Mount persistent shell + Three.js scene
+  renderShell();
+  const stage = document.getElementById("diorama-3d-stage");
+  scene3d = new StationScene3D(stage, {
+    onObjectClick: (objectName) => {
+      selectedObjectName = objectName;
+      scene3d?.highlightObject(objectName);
+      if (mode === "view" && viewData) {
+        const link = (viewData.objectTopics || []).find((ot) => ot.objectName === objectName);
+        if (link) {
+          activeTopic = (viewData.topics || []).find((t) => t.id === link.topicId) || null;
+        } else {
+          const objBind = (viewData.bindings || []).find((b) => b.objectName === objectName);
+          const dev = objBind ? viewData.devices.find((d) => d.id === objBind.deviceId) : null;
+          activeTopic = dev ? (viewData.topics || []).find((t) => t.deviceType === dev.deviceType) || null : null;
+        }
+        renderTopicDrawer();
+      } else if (mode === "model") {
+        renderModelBindingsPanel();
+      }
+    }
+  });
+
+  container.addEventListener("click", onClick);
+  container.addEventListener("input", onInput);
+  container.addEventListener("submit", onSubmit);
+
+  const unsubDev = sseClient.on("device.updated", (payload) => {
+    if (!viewData) return;
+    const dev = viewData.devices.find((d) => d.id === payload?.id);
+    if (!dev) return;
+    if (payload.attributes) {
+      dev.attributes = payload.attributes;
+      dev.status = Boolean(payload.attributes.status);
+    }
+    if (payload.attributeMapping) dev.attributeMapping = payload.attributeMapping;
+    syncStimFromDevices();
+    toggleCtrl.handleDeviceUpdated(payload);
+    updateDynamicSections();
+  });
+
+  const unsubTel = sseClient.on("telemetry", (payload) => {
+    if (!viewData) return;
+    const allowedGateways = new Set([
+      ...(viewData.gatewayIds || []),
+      ...(viewData.devices || []).map((d) => d.gatewayId).filter(Boolean)
+    ]);
+    if (payload?.gatewayId && allowedGateways.size > 0 && !allowedGateways.has(payload.gatewayId)) {
+      return;
+    }
+    if (typeof payload.pm25 === "number") stim.pm25 = payload.pm25;
+    if (typeof payload.co2 === "number") stim.co2 = payload.co2;
+    if (typeof payload.temp === "number") stim.temp = payload.temp;
+    if (typeof payload.humidity === "number") stim.humidity = payload.humidity;
+    scene3d?.updateState({
+      pm25: stim.pm25,
+      co2: stim.co2,
+      temp: stim.temp,
+      humidity: stim.humidity,
+      aqi: payload.aqi
+    });
+    updateDynamicSections();
+  });
+
+  const unsubCmd = sseClient.on("command.updated", (payload) => toggleCtrl.handleCommandUpdated(payload));
+  const unsubDio = sseClient.on("diorama.updated", (payload) => {
+    if (payload?.id === dioramaId && !payload.deleted) loadView();
+  });
+
+  loadView({ loadModelIfGlb: true });
+
+  return () => {
+    if (stimTimer) clearTimeout(stimTimer);
+    toggleCtrl.dispose();
+    scene3d?.dispose();
+    container.removeEventListener("click", onClick);
+    container.removeEventListener("input", onInput);
+    container.removeEventListener("submit", onSubmit);
+    unsubDev();
+    unsubTel();
+    unsubCmd();
+    unsubDio();
+  };
+}

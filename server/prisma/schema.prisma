@@ -1,0 +1,337 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DeviceType {
+  // --- Scenario #11 Sensors ---
+  DUST_PM25      // Cảm biến bụi mịn PM2.5 (AI1, 0–500 µg/m³)
+  CO2_SENSOR     // Cảm biến khí CO₂ (AI2, 400–5000 ppm)
+  TEMP_HUMIDITY  // Cảm biến Nhiệt độ & Độ ẩm DHT11/22 (AI3 / ONEWIRE)
+  BUTTON         // Nút nhấn kiểm tra / Chuyển trang LCD (DI1, 0 | 1)
+
+  // --- Scenario #11 Display & Actuators ---
+  LCD_1602       // Màn hình LCD 1602 I2C 0x27 (Bus I2C)
+  FAN            // Quạt lọc khí / thông gió (DO1, attributes: status, maxSpeed)
+  LED            // Đèn LED cảnh báo AQI (DO2, attributes: status)
+  BUZZER         // Còi chíp báo động 5V (DO3, attributes: status)
+  LIGHT          // Đèn chiếu sáng điều chỉnh độ sáng (status, brightness)
+  SCREEN         // Màn hình hiển thị mở rộng
+  PUMP           // Bơm nước
+  MIST           // Phun sương
+  SOLAR          // Pin mặt trời
+  WIND           // Cảm biến / nguồn gió
+}
+
+enum DeviceKind {
+  SENSOR
+  ACTUATOR
+}
+
+enum PortKind {
+  DI
+  DO
+  AI
+  PWM
+  I2C
+  SPI
+  ONEWIRE
+}
+
+enum BoardMode {
+  ESP32_8DI8DO
+}
+
+enum AnimationTrigger {
+  WHILE_ON
+  ON_TURN_ON
+  ON_TURN_OFF
+}
+
+enum SchoolLevel {
+  PRIMARY
+  SECONDARY
+  HIGH
+}
+
+enum ScenarioRunSource {
+  SIMULATION
+  LIVE
+}
+
+enum CommandStatus {
+  PENDING
+  ACKED
+  TIMEOUT
+  FAILED
+}
+
+model Diorama {
+  id            String   @id @default(cuid())
+  slug          String?  @unique
+  name          String
+  description   String?
+  sceneType     String   @default("procedural") // "procedural" | "glb"
+  proceduralKey String?  @default("weather_station")
+  modelUrl      String?
+  templateId    String?
+  scenarioId    String?
+  lcdGreeting   String   @default("Tram Quan Trac")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  template          DioramaTemplate?          @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  scenario          AutomationScenario?       @relation(fields: [scenarioId], references: [id], onDelete: SetNull)
+  gateways          Gateway[]
+  objectBindings    DioramaObjectBinding[]
+  animationBindings DioramaAnimationBinding[]
+  objectTopics      DioramaObjectTopic[]
+  scenarioRuns      ScenarioRun[]
+
+  @@index([templateId])
+  @@index([scenarioId])
+}
+
+model Gateway {
+  id              String    @id @default(cuid())
+  name            String
+  macAddress      String    @unique
+  boardModel      String    @default("WAVESHARE_S3_8DI_8RO")
+  isVirtual       Boolean   @default(true)
+  config          Json?
+  configScannedAt DateTime?
+  online          Boolean   @default(false)
+  lastSeenAt      DateTime?
+  firmware        String?
+  ipAddress       String?
+  dioramaId       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  diorama  Diorama?         @relation(fields: [dioramaId], references: [id], onDelete: SetNull)
+  devices  Device[]
+  ports    PortAssignment[]
+  commands CommandLog[]
+
+  @@index([dioramaId])
+}
+
+model Device {
+  id               String     @id @default(cuid())
+  slug             String?    @unique
+  name             String
+  description      String?
+  deviceType       DeviceType
+  kind             DeviceKind
+  ipAddress        String?
+  gatewayId        String?
+  attributes       Json
+  attributeMapping Json
+  lastActive       DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  gateway           Gateway?                  @relation(fields: [gatewayId], references: [id], onDelete: Restrict)
+  ports             PortAssignment[]
+  objectBindings    DioramaObjectBinding[]
+  animationBindings DioramaAnimationBinding[]
+  commands          CommandLog[]
+  telemetry         TelemetrySample[]
+
+  @@index([gatewayId])
+  @@index([deviceType])
+}
+
+model PortAssignment {
+  id         String   @id @default(cuid())
+  gatewayId  String
+  deviceId   String
+  attrKey    String
+  portKind   PortKind
+  portIndex  Int
+  busAddress String?
+  mode       String?
+  acked      Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  gateway Gateway @relation(fields: [gatewayId], references: [id], onDelete: Cascade)
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, attrKey])
+  @@unique([gatewayId, portKind, portIndex, busAddress])
+  @@index([gatewayId])
+}
+
+model DioramaObjectBinding {
+  id         String @id @default(cuid())
+  dioramaId  String
+  objectName String
+  deviceId   String
+
+  diorama Diorama @relation(fields: [dioramaId], references: [id], onDelete: Cascade)
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([dioramaId, objectName])
+  @@index([deviceId])
+}
+
+model DioramaAnimationBinding {
+  id        String           @id @default(cuid())
+  dioramaId String
+  clipName  String
+  deviceId  String
+  trigger   AnimationTrigger @default(WHILE_ON)
+
+  diorama Diorama @relation(fields: [dioramaId], references: [id], onDelete: Cascade)
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([dioramaId, clipName])
+  @@index([deviceId])
+}
+
+model DioramaObjectTopic {
+  id         String @id @default(cuid())
+  dioramaId  String
+  objectName String
+  topicId    String
+
+  diorama Diorama       @relation(fields: [dioramaId], references: [id], onDelete: Cascade)
+  topic   LearningTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([dioramaId, objectName])
+  @@index([topicId])
+}
+
+model DioramaTemplate {
+  id               String      @id @default(cuid())
+  slug             String      @unique
+  name             String
+  level            SchoolLevel
+  subject          String
+  boardMode        BoardMode
+  proceduralKey    String
+  estimatedCostVnd Int
+  bom              Json
+  blueprint        Json
+  notes            String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  dioramas  Diorama[]
+  scenarios AutomationScenario[]
+}
+
+model AutomationScenario {
+  id            String   @id @default(cuid())
+  slug          String   @unique
+  templateId    String
+  title         String
+  learningStory String
+  tasks         String
+  durationS     Int      @default(60)
+  rules         Json
+  stimuli       Json
+  objectives    Json
+  starterPython String
+  starterBlocks Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  template DioramaTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  dioramas Diorama[]
+  runs     ScenarioRun[]
+
+  @@index([templateId])
+}
+
+model ScenarioRun {
+  id         String            @id @default(cuid())
+  scenarioId String
+  dioramaId  String?
+  source     ScenarioRunSource
+  startedAt  DateTime          @default(now())
+  finishedAt DateTime?
+  passed     Boolean?
+  score      Int?
+  result     Json?
+
+  scenario AutomationScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+  diorama  Diorama?           @relation(fields: [dioramaId], references: [id], onDelete: SetNull)
+
+  @@index([scenarioId])
+  @@index([dioramaId])
+}
+
+model LearningTopic {
+  id         String      @id @default(cuid())
+  slug       String      @unique
+  title      String
+  summary    String?
+  structure  String?
+  principle  String?
+  deviceType DeviceType?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  components   LearningTopicComponent[]
+  objectTopics DioramaObjectTopic[]
+}
+
+model LearningTopicComponent {
+  id          String  @id @default(cuid())
+  topicId     String
+  name        String
+  description String?
+  imageUrl    String?
+  modelUrl    String?
+  sortOrder   Int     @default(0)
+
+  topic LearningTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([topicId])
+}
+
+model CommandLog {
+  id            String        @id @default(cuid())
+  correlationId String        @unique
+  gatewayId     String
+  deviceId      String?
+  type          String
+  payload       Json
+  status        CommandStatus @default(PENDING)
+  error         String?
+  sentAt        DateTime      @default(now())
+  ackedAt       DateTime?
+
+  gateway Gateway @relation(fields: [gatewayId], references: [id], onDelete: Cascade)
+  device  Device? @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([gatewayId, sentAt])
+}
+
+model TelemetrySample {
+  id       String   @id @default(cuid())
+  deviceId String
+  ts       DateTime @default(now())
+  attrKey  String
+  numValue Float?
+  strValue String?
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, ts])
+}
+
+model EventLog {
+  id      String   @id @default(cuid())
+  ts      DateTime @default(now())
+  level   String
+  source  String
+  message String
+  data    Json?
+}
