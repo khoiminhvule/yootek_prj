@@ -7,6 +7,7 @@ import {
   sseClient
 } from "../api/client.js";
 import { formatBoardModel } from "../data/scenario11.js";
+import { icon } from "../icons.js";
 import { formatPortBadges } from "./deviceUiHelper.js";
 
 export function renderGatewaysList(container, { navigate }) {
@@ -67,7 +68,7 @@ export function renderGatewaysList(container, { navigate }) {
                   <td>${g.deviceCount}</td>
                   <td class="row-wrap">
                     <a class="btn btn-sm" href="/gateways/${encodeURIComponent(g.id)}" data-link>Chi tiết & Port</a>
-                    <button class="btn btn-sm" data-action="rescan" data-id="${escapeHtml(g.id)}">🔄 Quét lại</button>
+                    <button class="btn btn-sm" data-action="rescan" data-id="${escapeHtml(g.id)}">${icon("refresh", { size: 15 })} <span>Quét lại</span></button>
                     <button class="btn btn-sm btn-danger" data-action="delete" data-id="${escapeHtml(g.id)}" data-name="${escapeHtml(g.name)}">Xoá</button>
                   </td>
                 </tr>`
@@ -94,7 +95,7 @@ export function renderGatewaysList(container, { navigate }) {
         <div class="modal-card">
           <div class="card-header">
             <h3 class="card-title">Thêm Gateway mới</h3>
-            <button class="btn btn-sm" data-action="close-modal">✕</button>
+            <button class="btn btn-sm" data-action="close-modal" aria-label="Đóng hộp thoại">${icon("x", { size: 16 })}</button>
           </div>
           <form class="form-grid" data-form="create-gateway">
             <div class="field">
@@ -106,7 +107,7 @@ export function renderGatewaysList(container, { navigate }) {
               <div class="row-wrap">
                 <input class="input mono" style="flex:1" id="gw-mac-input" name="macAddress" required value="${escapeHtml(prevMac)}" placeholder="STEM-ENV-02" />
                 <button type="button" class="btn" data-action="probe-mac" ${probing ? "disabled" : ""}>
-                  ${probing ? "Đang quét..." : "🔍 Quét cấu hình"}
+                  ${probing ? "Đang quét..." : `${icon("radio", { size: 16 })} <span>Quét cấu hình</span>`}
                 </button>
               </div>
             </div>
@@ -310,7 +311,7 @@ export function renderGatewayDetail(container, { params }) {
           <div class="row-wrap">
             <span class="badge ${gateway.online ? "badge-online" : "badge-offline"}">${gateway.online ? "● Trực tuyến" : "● Ngoại tuyến"}</span>
             <button class="btn btn-primary" data-action="rescan" ${scanning ? "disabled" : ""}>
-              ${scanning ? "Đang quét..." : "🔄 Quét lại cấu hình"}
+              ${scanning ? "Đang quét..." : `${icon("refresh", { size: 16 })} <span>Quét lại cấu hình</span>`}
             </button>
           </div>
         </div>
@@ -318,7 +319,7 @@ export function renderGatewayDetail(container, { params }) {
         <div class="grid-2" style="margin-bottom:1rem">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">📊 Bảng chiếm dụng chân I/O (8DI / 8DO / 4AI / Bus)</h2>
+              <h2 class="card-title">${icon("layers", { size: 18 })} Bảng chiếm dụng chân I/O (8DI / 8DO / 4AI / Bus)</h2>
             </div>
             <div class="table-wrap">
               <table>
@@ -349,12 +350,12 @@ export function renderGatewayDetail(container, { params }) {
 
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">🧾 Raw Hardware Config (up/config)</h2>
+              <h2 class="card-title">${icon("code", { size: 18 })} Raw Hardware Config (up/config)</h2>
               <span style="font-size:0.78rem;color:var(--text-light)">Lần quét: ${formatTimeAgo(gateway.configScannedAt)}</span>
             </div>
             <pre class="code-editor" style="min-height:240px;margin:0;overflow:auto">${escapeHtml(JSON.stringify(gateway.config || {}, null, 2))}</pre>
 
-            <h3 class="card-title" style="margin:1rem 0 0.5rem">🔌 Thiết bị thuộc Gateway (${gateway.devices.length})</h3>
+            <h3 class="card-title" style="margin:1rem 0 0.5rem">${icon("plug", { size: 17 })} Thiết bị thuộc Gateway (${gateway.devices.length})</h3>
             <div class="table-wrap">
               <table>
                 <thead>

@@ -7,6 +7,7 @@ import {
   sseClient
 } from "../api/client.js";
 import { DEVICE_TYPE_META } from "../data/scenario11.js";
+import { icon } from "../icons.js";
 import {
   createToggleController,
   deviceTypeIcon,
@@ -147,7 +148,7 @@ export function renderDevicesList(container, { navigate }) {
         <div class="modal-card">
           <div class="card-header">
             <h3 class="card-title">Tạo thiết bị mới</h3>
-            <button class="btn btn-sm" data-action="close-modal">✕</button>
+            <button class="btn btn-sm" data-action="close-modal" aria-label="Đóng hộp thoại">${icon("x", { size: 16 })}</button>
           </div>
           <form class="form-grid" data-form="create-device">
             <div class="field">
@@ -338,7 +339,7 @@ export function renderDeviceDetail(container, { params }) {
         <div class="grid-2" style="margin-bottom:1rem">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">🎛 Điều khiển & Trạng thái trực tiếp</h2>
+              <h2 class="card-title">${icon("sliders", { size: 18 })} Điều khiển &amp; Trạng thái trực tiếp</h2>
             </div>
 
             <div id="dev-live-control"></div>
@@ -354,7 +355,7 @@ export function renderDeviceDetail(container, { params }) {
                       <label>Dòng 2 (tối đa 16 ký tự)</label>
                       <input class="input mono" name="line2" maxlength="16" value="${escapeHtml((device.attributes?.line2 || "PM:38 CO2:520").trim())}" />
                     </div>
-                    <button type="submit" class="btn btn-primary btn-sm">📟 Gửi nội dung ra LCD 1602</button>
+                    <button type="submit" class="btn btn-primary btn-sm">${icon("send", { size: 15 })} <span>Gửi nội dung ra LCD 1602</span></button>
                   </form>`
                 : ""
             }
@@ -386,7 +387,7 @@ export function renderDeviceDetail(container, { params }) {
 
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">🔌 Cấu hình port (Gateway ACK tối đa 30s)</h2>
+              <h2 class="card-title">${icon("plug", { size: 18 })} Cấu hình port (Gateway ACK tối đa 30s)</h2>
             </div>
 
             <div id="dev-port-alerts"></div>
@@ -431,7 +432,7 @@ export function renderDeviceDetail(container, { params }) {
 
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title" id="dev-telemetry-title">📈 Mẫu Telemetry gần nhất</h2>
+            <h2 class="card-title" id="dev-telemetry-title">${icon("activity", { size: 18 })} Mẫu Telemetry gần nhất</h2>
           </div>
           <div class="table-wrap" id="dev-telemetry-body"></div>
         </div>
@@ -489,7 +490,7 @@ export function renderDeviceDetail(container, { params }) {
     const alertsEl = document.getElementById("dev-port-alerts");
     if (alertsEl) {
       alertsEl.innerHTML = `
-        ${portWaiting ? `<div class="alert alert-info" style="margin-bottom:0.75rem">⏳ Đang gửi cấu hình xuống gateway, có thể mất tới 30 giây...</div>` : ""}
+        ${portWaiting ? `<div class="alert alert-info" style="margin-bottom:0.75rem">${icon("info", { size: 16 })} Đang gửi cấu hình xuống gateway, có thể mất tới 30 giây...</div>` : ""}
         ${portError ? `<div class="alert alert-error" style="margin-bottom:0.75rem">${escapeHtml(portError)}</div>` : ""}
       `;
     }
@@ -533,7 +534,7 @@ export function renderDeviceDetail(container, { params }) {
   function renderTelemetrySection() {
     if (!shellMounted) return;
     const titleEl = document.getElementById("dev-telemetry-title");
-    if (titleEl) titleEl.textContent = `📈 Mẫu Telemetry gần nhất (${samples.length})`;
+    if (titleEl) titleEl.innerHTML = `${icon("activity", { size: 18 })} Mẫu Telemetry gần nhất (${samples.length})`;
     const body = document.getElementById("dev-telemetry-body");
     if (!body) return;
 

@@ -600,68 +600,71 @@ export async function seedDatabase(prisma) {
     });
   }
 
-  // 7. 5 STEM Learning Topics & Object-Topic Links (THCS student-friendly)
+  // 7. 5 STEM Learning Topics & Object-Topic Links (THCS Grade 6–9 friendly)
   const topics = [
     {
       slug: "topic-pm25",
       title: "Cảm biến bụi mịn PM2.5",
-      summary: "Giúp đo lượng hạt bụi siêu nhỏ bay lơ lửng trong không khí mà mắt thường khó nhìn thấy.",
-      structure: "Trên cảm biến có khe nhỏ để không khí đi qua và đèn báo nguồn.\nTrên sa bàn, thiết bị này nối vào cổng AI1.",
-      principle: "Giống như khi ánh nắng chiếu xiên qua phòng tối ta thấy rõ hạt bụi bay, cảm biến chiếu tia sáng nhỏ qua khe hở để đếm xem không khí có nhiều bụi hay không và gửi con số từ 0 đến 500 µg/m³ về trạm. Khi vượt 100, trạm sẽ bật quạt lọc bụi giúp không khí sạch hơn.",
+      summary: "Cảm biến PM2.5 giúp phát hiện và đo lượng bụi mịn trong không khí. Đây là những hạt bụi rất nhỏ, mắt thường gần như không thể nhìn thấy.",
+      structure: "Có các khe để không khí đi vào bên trong cảm biến.\nĐược đặt trên sa bàn và kết nối với bộ điều khiển qua cổng AI1.",
+      principle: "Cảm biến giống như một chiếc máy kiểm tra bụi trong không khí. Nó liên tục kiểm tra xem không khí có nhiều hay ít bụi mịn, sau đó gửi kết quả về bộ điều khiển. Nếu lượng bụi vượt quá mức cài đặt mô phỏng (ví dụ 100 µg/m³), hệ thống có thể tự động bật quạt thông gió theo chương trình.",
       deviceType: "DUST_PM25",
       objectName: "Station_DustSensor",
       components: [
-        { name: "Khe lấy không khí", description: "Nơi không khí bên ngoài đi vào để cảm biến kiểm tra độ sạch hay bụi.", sortOrder: 1 },
-        { name: "Đầu nối tín hiệu AI1", description: "Gửi chỉ số bụi mịn về bộ điều khiển trung tâm.", sortOrder: 2 }
+        { name: "Khe hút không khí", description: "Nơi không khí đi vào để cảm biến kiểm tra bụi.", sortOrder: 1 },
+        { name: "Đầu nối tín hiệu AI1", description: "Truyền kết quả đo đến bộ điều khiển.", sortOrder: 2 }
       ]
     },
     {
       slug: "topic-co2",
       title: "Cảm biến khí CO₂",
-      summary: "Kiểm tra xem không khí trong phòng hay ngoài trời có bị ngột ngạt, nhiều khí cacbonic (CO₂) hay không.",
-      structure: "Gồm đầu thu khí có lưới bảo vệ chống bụi ở mặt trên và giắc cắm tín hiệu.\nTrên sa bàn, cảm biến nối vào cổng AI2.",
-      principle: "Khi có nhiều người thở trong phòng kín hoặc có khói xe, lượng khí CO₂ sẽ tăng cao (trên 1000 ppm gây mệt mỏi, buồn ngủ). Cảm biến giúp phát hiện sớm tình trạng bí khí để trạm bật quạt thông gió và đèn nhắc mở cửa.",
+      summary: "Cảm biến CO₂ giúp đo lượng khí CO₂ (khí cacbonic — không màu, không mùi) có trong không khí. Khi có nhiều người trong phòng nhưng không được thông gió tốt, lượng CO₂ có thể tăng lên.",
+      structure: "Có các khe để không khí đi vào cảm biến.\nĐược đặt trên sa bàn và kết nối với bộ điều khiển qua cổng AI2.",
+      principle: "Khi lớp học có nhiều học sinh và đóng kín cửa trong thời gian dài, lượng CO₂ trong phòng có thể tăng lên. Cảm biến CO₂ giúp chúng ta nhận biết khi nào phòng cần được thông gió bằng cách mở cửa hoặc bật quạt (ví dụ ngưỡng mô phỏng 1.000 ppm).",
       deviceType: "CO2_SENSOR",
       objectName: "Station_CO2Sensor",
       components: [
-        { name: "Lưới thu khí mặt trên", description: "Cho luồng khí đi qua nhẹ nhàng đồng thời chắn bụi lớn và côn trùng.", sortOrder: 1 }
+        { name: "Lưới / khe thông khí", description: "Giúp không khí đi vào cảm biến đồng thời chắn bụi lớn.", sortOrder: 1 },
+        { name: "Đầu nối tín hiệu AI2", description: "Truyền kết quả đo về bộ điều khiển.", sortOrder: 2 }
       ]
     },
     {
       slug: "topic-dht11",
       title: "Cảm biến Nhiệt độ – Độ ẩm",
-      summary: "Đo xem thời tiết đang nóng hay mát (°C) và không khí đang khô hay ẩm (%RH).",
-      structure: "Vỏ nhựa nhỏ màu xanh/trắng có nhiều ô thoáng để cảm nhận không khí.\nTrên sa bàn, nhiệt độ nối cổng AI3 và độ ẩm nối cổng ONEWIRE GPIO4.",
-      principle: "Giống như một nhiệt kế và ẩm kế điện tử thu nhỏ, cảm biến liên tục cập nhật nhiệt độ và độ ẩm xung quanh để hiển thị lên màn hình, giúp trạm bật quạt làm mát khi trời quá nóng (trên 32°C).",
+      summary: "Cảm biến giúp đo hai thông số: nhiệt độ (°C) cho biết không khí nóng hay lạnh; độ ẩm (%RH) cho biết độ ẩm tương đối của không khí.",
+      structure: "Có phần vỏ với các khe nhỏ để không khí tiếp xúc với bộ phận đo bên trong.\nKết nối với bộ điều khiển qua cổng AI3 (nhiệt độ) và OneWire/GPIO4 (độ ẩm).",
+      principle: "Giống như chiếc nhiệt kế ở nhà, cảm biến giúp chúng ta biết không khí nóng hay mát. Thiết bị này còn đo độ ẩm để biết không khí khô hay ẩm; khi nhiệt độ vượt ngưỡng mô phỏng (32°C), trạm có thể tự bật quạt thông gió.",
       deviceType: "TEMP_HUMIDITY",
       objectName: "Station_DHT11",
       components: [
-        { name: "Vỏ lưới thoáng khí", description: "Giúp không khí chạm trực tiếp vào đầu đo mà vẫn bảo vệ cảm biến.", sortOrder: 1 }
+        { name: "Vỏ cảm biến có khe thoáng", description: "Giúp không khí tiếp xúc với bộ phận đo bên trong.", sortOrder: 1 },
+        { name: "Đầu nối tín hiệu (AI3 / OneWire GPIO4)", description: "Truyền dữ liệu nhiệt độ và độ ẩm về bộ điều khiển.", sortOrder: 2 }
       ]
     },
     {
       slug: "topic-lcd1602",
       title: "Màn hình LCD 1602",
-      summary: "Hiển thị lời chào và các chỉ số môi trường (PM2.5, CO₂, Nhiệt độ, Độ ẩm) thành 2 dòng chữ dễ đọc.",
-      structure: "Gồm màn hình xanh chữ sáng hiển thị tối đa 16 ký tự mỗi dòng và cụm 4 chân cắm gọn gàng phía sau.\nTrên sa bàn, màn hình nối vào cổng I2C (0x27).",
-      principle: "Đóng vai trò như bảng thông báo mini của trạm quan trắc: học sinh có thể tự đổi dòng chữ lời chào trên web và nhấn nút DI1 để chuyển qua lại giữa trang bụi/CO₂ và trang nhiệt độ/độ ẩm.",
+      summary: "Màn hình LCD giúp hiển thị kết quả đo từ các cảm biến, chẳng hạn như lượng bụi mịn, nồng độ CO₂, nhiệt độ và độ ẩm.",
+      structure: "Màn hình có 2 dòng chữ, mỗi dòng hiển thị tối đa 16 ký tự.\nKết nối với bộ điều khiển qua giao tiếp I2C (địa chỉ 0x27).",
+      principle: "Màn hình LCD giống như bảng thông báo của trạm quan trắc. Sau khi cảm biến thu thập thông tin, màn hình hiển thị kết quả để mọi người dễ dàng theo dõi.",
       deviceType: "LCD_1602",
       objectName: "Station_LCD1602",
       components: [
-        { name: "Màn hình 2 dòng × 16 ký tự", description: "Hiển thị rõ chỉ số môi trường và mức đánh giá chất lượng không khí (AQI).", sortOrder: 1 }
+        { name: "Màn hình 2 dòng × 16 ký tự", description: "Nơi hiển thị các thông số môi trường và lời chào của trạm.", sortOrder: 1 },
+        { name: "Cổng kết nối I2C (0x27)", description: "Giúp màn hình nhận thông tin từ bộ điều khiển.", sortOrder: 2 }
       ]
     },
     {
       slug: "topic-esp32-8di8do",
       title: "Bộ điều khiển trung tâm ESP32",
-      summary: "Là \"bộ não\" tiếp nhận số liệu từ mọi cảm biến rồi tự động bật/tắt quạt, đèn và còi báo.",
-      structure: "Gồm chip xử lý Wi-Fi ở giữa cùng các hàng cổng cắm được đánh dấu rõ: AI (đọc cảm biến), DI (nút nhấn) và DO (bật tắt quạt, đèn, còi).\nKết nối toàn bộ trạm qua mã thiết bị STEM-ENV-01.",
-      principle: "Bộ điều khiển đọc liên tục kết quả từ các cảm biến, gửi lên màn hình theo dõi trực tiếp và thực hiện đúng luật em đã lập trình: không khí kém thì bật quạt & đèn DO1/DO2, nguy hại thì hú còi DO3.",
+      summary: "ESP32 là bộ não của trạm quan trắc. Nó nhận thông tin từ cảm biến, xử lý dữ liệu và điều khiển các thiết bị như quạt thông gió, đèn và còi báo.",
+      structure: "Là một bo mạch điện tử nhỏ có khả năng xử lý thông tin và kết nối Wi-Fi.\nCó các chân kết nối đầu vào/đầu ra và là trung tâm của trạm STEM-ENV-01.",
+      principle: "Nếu các cảm biến là mắt và tai giúp trạm quan sát môi trường, thì ESP32 chính là bộ não. Nó nhận thông tin, kiểm tra điều kiện đã lập trình, sau đó ra lệnh cho thiết bị hoạt động.",
       deviceType: null,
       objectName: "Station_PurifierFan",
       components: [
-        { name: "Nhóm cổng cảm biến (AI & DI)", description: "Nhận số liệu bụi mịn, CO₂, nhiệt độ, độ ẩm và tín hiệu từ nút nhấn.", sortOrder: 1 },
-        { name: "Nhóm cổng điều khiển (DO1–DO8)", description: "Đóng ngắt an toàn quạt lọc khí (DO1), đèn cảnh báo (DO2) và còi báo động (DO3).", sortOrder: 2 }
+        { name: "Nhóm đầu vào (AI / DI)", description: "Nhận dữ liệu từ cảm biến hoặc nút nhấn chuyển trang.", sortOrder: 1 },
+        { name: "Nhóm đầu ra (DO)", description: "Gửi lệnh điều khiển quạt, đèn và còi báo.", sortOrder: 2 }
       ]
     }
   ];

@@ -1,4 +1,5 @@
 import "./style.css";
+import { icon } from "./icons.js";
 import { sseClient } from "./api/client.js";
 import { renderDioramaList } from "./dioramas/dioramaList.js";
 import { renderDioramaDetail } from "./dioramas/dioramaDetail.js";
@@ -54,37 +55,42 @@ function matchRoute(pathname) {
 
 function renderShell(web, pathname) {
   const isSim = web === "simulation";
+  const isTopics = pathname.startsWith("/learning-topics");
+  const isAdminRoute =
+    pathname.startsWith("/gateways") ||
+    pathname.startsWith("/devices") ||
+    pathname.startsWith("/diorama-templates");
+  const isDioramaTab = !isSim && !isTopics && !isAdminRoute;
+
   appRoot.innerHTML = `
     <div class="app-shell">
       <header class="topbar">
-        <div class="row-wrap">
-          <a class="brand" href="/dioramas" data-link style="text-decoration:none">
-            <span>🌿 Trạm Quan Trắc STEM</span>
-            <span class="brand-badge">Kịch bản #11 · THCS</span>
+        <div class="topbar-left">
+          <a class="brand" href="/dioramas" data-link aria-label="Trang chủ Trạm Quan Trắc STEM">
+            <span class="brand-title">${icon("leaf", { size: 20 })} <span>Trạm Quan Trắc STEM</span></span>
+            <span class="brand-badge">THCS · KHTN 6–9</span>
           </a>
-          <nav class="web-switcher" aria-label="Chuyển đổi phân hệ">
-            <a class="switcher-tab ${!isSim ? "active" : ""}" href="/dioramas" data-link>🏛 Quản lý Sa bàn &amp; Thiết bị</a>
-            <a class="switcher-tab ${isSim ? "active" : ""}" href="/simulation" data-link>🧪 Xưởng Lập trình &amp; Mô phỏng 3D</a>
+          <nav class="web-switcher" aria-label="Điều hướng chính">
+            <a class="switcher-tab ${isDioramaTab ? "active" : ""}" href="/dioramas" data-link aria-label="Trạm 3D"${isDioramaTab ? ' aria-current="page"' : ""}>${icon("home", { size: 17 })} <span>Trạm 3D</span></a>
+            <a class="switcher-tab ${isSim ? "active" : ""}" href="/simulation" data-link aria-label="Thực hành &amp; Lập trình"${isSim ? ' aria-current="page"' : ""}>${icon("flask", { size: 17 })} <span>Thực hành &amp; Lập trình</span></a>
+            <a class="switcher-tab ${isTopics ? "active" : ""}" href="/learning-topics" data-link aria-label="Kiến thức STEM"${isTopics ? ' aria-current="page"' : ""}>${icon("book", { size: 17 })} <span>Kiến thức STEM</span></a>
           </nav>
         </div>
         <div class="topbar-right">
-          <span id="global-sse-pill" class="sse-pill" data-testid="sse-status-pill">
+          <details class="action-menu">
+            <summary class="topbar-admin-btn ${isAdminRoute ? "active" : ""}" aria-label="Quản lý phần cứng và cấu hình">${icon("settings", { size: 16 })} <span>Phần cứng</span> ${icon("chevron-down", { size: 15 })}</summary>
+            <div class="action-menu-panel" aria-label="Danh mục quản lý phần cứng">
+              <a class="action-menu-item" href="/diorama-templates" data-link>${icon("layers", { size: 16 })} <span>Dựng trạm mẫu</span></a>
+              <a class="action-menu-item" href="/devices" data-link>${icon("plug", { size: 16 })} <span>Thiết bị &amp; Cổng</span></a>
+              <a class="action-menu-item" href="/gateways" data-link>${icon("cpu", { size: 16 })} <span>Bộ điều khiển</span></a>
+            </div>
+          </details>
+          <span id="global-sse-pill" class="sse-pill" data-testid="sse-status-pill" title="Trạng thái đồng bộ dữ liệu trực tiếp">
             <span class="sse-dot"></span>
             <span id="global-sse-text">Đang kết nối...</span>
           </span>
         </div>
       </header>
-      ${
-        !isSim
-          ? `<nav class="subnav" aria-label="Điều hướng Sa bàn">
-              <a class="subnav-link ${pathname.startsWith("/dioramas") && !pathname.startsWith("/diorama-templates") ? "active" : ""}" href="/dioramas" data-link>Sa bàn</a>
-              <a class="subnav-link ${pathname.startsWith("/gateways") ? "active" : ""}" href="/gateways" data-link>Gateway</a>
-              <a class="subnav-link ${pathname.startsWith("/devices") ? "active" : ""}" href="/devices" data-link>Thiết bị</a>
-              <a class="subnav-link ${pathname.startsWith("/diorama-templates") ? "active" : ""}" href="/diorama-templates" data-link>Sa bàn mẫu</a>
-              <a class="subnav-link ${pathname.startsWith("/learning-topics") ? "active" : ""}" href="/learning-topics" data-link>Thư viện kiến thức</a>
-            </nav>`
-          : ""
-      }
       <div id="route-outlet" style="display:flex;flex-direction:column;flex:1"></div>
     </div>
   `;
@@ -132,6 +138,13 @@ function mountCurrentRoute() {
 }
 
 document.addEventListener("click", (e) => {
+  const clickedMenuItem = e.target.closest(".action-menu-item, a[data-link]");
+  for (const menu of document.querySelectorAll("details.action-menu[open]")) {
+    if (clickedMenuItem || !menu.contains(e.target)) {
+      menu.removeAttribute("open");
+    }
+  }
+
   const link = e.target.closest("a[data-link]");
   if (!link) return;
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

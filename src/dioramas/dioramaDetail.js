@@ -7,14 +7,36 @@ import {
   sseClient
 } from "../api/client.js";
 import { formatBoardModel } from "../data/scenario11.js";
+import { icon } from "../icons.js";
 import {
   createToggleController,
-  deviceTypeIcon,
   deviceTypeLabel,
   formatDeviceSummary,
   formatPortBadges,
+  formatStudentStationDesc,
   isToggleableActuator
 } from "./deviceUiHelper.js";
+
+const DEVICE_ICON_MAP = {
+  DUST_PM25: "wind",
+  CO2_SENSOR: "cloud",
+  TEMP_HUMIDITY: "thermometer",
+  BUTTON: "circle-dot",
+  LCD_1602: "monitor",
+  FAN: "wind",
+  LED: "alert-triangle",
+  BUZZER: "volume-2",
+  LIGHT: "zap",
+  SCREEN: "monitor",
+  PUMP: "droplets",
+  MIST: "droplets",
+  SOLAR: "zap",
+  WIND: "wind"
+};
+
+function renderDeviceIcon(deviceType, size = 17) {
+  return icon(DEVICE_ICON_MAP[deviceType] || "plug", { size });
+}
 
 export function renderDioramaDetail(container, { params }) {
   const dioramaId = params.id;
@@ -39,7 +61,7 @@ export function renderDioramaDetail(container, { params }) {
   function renderInitialShell() {
     if (!diorama) {
       container.innerHTML = loading
-        ? `<div class="page-container"><div class="card">Đang tải chi tiết sa bàn...</div></div>`
+        ? `<div class="page-container"><div class="card" style="font-size:0.95rem;color:var(--text-muted)">Đang tải chi tiết sa bàn...</div></div>`
         : `<div class="page-container"><div class="alert alert-error">Không tìm thấy sa bàn.</div></div>`;
       return;
     }
@@ -49,38 +71,65 @@ export function renderDioramaDetail(container, { params }) {
       <div class="page-container">
         <div class="page-header">
           <div>
-            <div class="row-wrap" style="margin-bottom:0.25rem">
-              <a href="/dioramas" data-link style="font-size:0.85rem">← Danh sách Sa bàn</a>
-            </div>
             <h1 class="page-title" id="dio-detail-name">${escapeHtml(diorama.name)}</h1>
-            <p class="page-subtitle" id="dio-detail-desc">${escapeHtml(diorama.description || "Quản lý Gateway, thiết bị và chế độ kịch bản tự động.")}</p>
+            <p class="page-subtitle" id="dio-detail-desc">${escapeHtml(formatStudentStationDesc(diorama.description))}</p>
           </div>
           <div class="row-wrap">
-            <a class="btn btn-primary" href="/dioramas/${encodeURIComponent(diorama.id)}/view" data-link>👁 Xem 3D trực tiếp</a>
-            <a class="btn" href="/dioramas/${encodeURIComponent(diorama.id)}/model" data-link>🧩 Cấu hình mô hình 3D</a>
-            <a class="btn btn-success" href="/simulation?dioramaId=${encodeURIComponent(diorama.id)}" data-link>🧪 Mở Xưởng Lập trình</a>
+            <a class="btn btn-primary" href="/dioramas/${encodeURIComponent(diorama.id)}/view" data-link style="min-height:40px">
+              ${icon("arrow-left", { size: 16 })}
+              ${icon("eye", { size: 16 })}
+              <span>Quay lại Trạm 3D</span>
+            </a>
+            <a class="btn" href="/dioramas/${encodeURIComponent(diorama.id)}/model" data-link style="min-height:40px">
+              ${icon("layers", { size: 16 })}
+              <span>Đổi mô hình 3D (.GLB)</span>
+            </a>
           </div>
         </div>
 
         <div class="grid-2" style="margin-bottom:1rem">
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">📟 Cấu hình lời chào LCD 1602 (CONFIG)</h2>
+              <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+                ${icon("monitor", { size: 18 })}
+                <span>Lời chào trên màn hình LCD</span>
+              </h2>
             </div>
-            <form class="row-wrap" data-form="lcd-greeting">
-              <input class="input mono" id="dio-lcd-greeting-input" style="flex:1;min-width:180px" name="lcdGreeting" maxlength="32" value="${escapeHtml(diorama.lcdGreeting || "Tram Quan Trac")}" />
-              <button type="submit" class="btn btn-primary">Lưu lên LCD & DB</button>
+            <form data-form="lcd-greeting">
+              <label for="dio-lcd-greeting-input" style="display:block;font-size:0.95rem;font-weight:600;color:var(--text);margin-bottom:0.45rem">
+                Nội dung dòng 1 (tối đa 16 ký tự)
+              </label>
+              <div class="row-wrap">
+                <input
+                  class="input mono"
+                  id="dio-lcd-greeting-input"
+                  style="flex:1;min-width:180px;min-height:40px"
+                  name="lcdGreeting"
+                  maxlength="32"
+                  value="${escapeHtml(diorama.lcdGreeting || "Tram Quan Trac")}"
+                />
+                <button type="submit" class="btn btn-primary" style="min-height:40px">
+                  ${icon("save", { size: 16 })}
+                  <span>Lưu lời chào</span>
+                </button>
+              </div>
             </form>
-            <p style="font-size:0.78rem;color:var(--text-light);margin:0.5rem 0 0">
-              Cập nhật ngay dòng 1 của LCD 1602 (0x27) trên cả PostgreSQL và ESP32 qua MQTT.
+            <p style="font-size:0.88rem;color:var(--text-muted);margin:0.6rem 0 0;line-height:1.5">
+              Hiển thị ở dòng đầu tiên trên màn hình xanh của trạm (tối đa 16 ký tự).
             </p>
           </div>
 
           <div class="card" id="dio-mode-card"></div>
         </div>
 
-        <div class="card" style="margin-bottom:1rem" id="dio-gateways-card"></div>
-        <div class="card" id="dio-devices-card"></div>
+        <div class="card" style="margin-bottom:1rem" id="dio-devices-card"></div>
+        <details class="card" id="dio-gateways-card">
+          <summary style="cursor:pointer;font-weight:700;font-size:0.98rem;min-height:40px;display:flex;align-items:center;gap:0.5rem">
+            ${icon("cpu", { size: 18 })}
+            <span>Thông tin Bộ điều khiển (Dành cho Giáo viên)</span>
+          </summary>
+          <div id="dio-gateways-body" style="margin-top:0.85rem"></div>
+        </details>
       </div>
     `;
     renderModeSection();
@@ -93,53 +142,75 @@ export function renderDioramaDetail(container, { params }) {
     if (!el || !diorama) return;
     el.innerHTML = `
       <div class="card-header">
-        <h2 class="card-title">⚙ Chế độ Kịch bản #11</h2>
+        <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+          ${icon("settings", { size: 18 })}
+          <span>Chế độ hoạt động của Trạm</span>
+        </h2>
         <span class="badge ${scenarioMode === "autonomous" ? "badge-on" : "badge-off"}">
           ${scenarioMode === "autonomous" ? "Tự động AQI" : "Thủ công"}
         </span>
       </div>
-      <div class="row-wrap">
-        <button class="btn ${scenarioMode === "autonomous" ? "btn-primary" : ""}" data-action="set-mode" data-mode="autonomous" ${!diorama.scenarioId ? "disabled" : ""}>
-          🤖 Tự động theo ngưỡng AQI
+      <div class="seg-group" role="group" aria-label="Chế độ hoạt động của Trạm">
+        <button
+          type="button"
+          class="seg-btn ${scenarioMode === "autonomous" ? "active" : ""}"
+          data-action="set-mode"
+          data-mode="autonomous"
+          ${!diorama.scenarioId ? "disabled" : ""}
+          style="min-height:40px;display:inline-flex;align-items:center;gap:0.4rem;font-size:0.94rem"
+        >
+          ${icon("cpu", { size: 16 })}
+          <span>Tự động theo AQI</span>
         </button>
-        <button class="btn ${scenarioMode === "manual" ? "btn-primary" : ""}" data-action="set-mode" data-mode="manual" ${!diorama.scenarioId ? "disabled" : ""}>
-          🖐 Điều khiển thủ công
+        <button
+          type="button"
+          class="seg-btn ${scenarioMode === "manual" ? "active" : ""}"
+          data-action="set-mode"
+          data-mode="manual"
+          ${!diorama.scenarioId ? "disabled" : ""}
+          style="min-height:40px;display:inline-flex;align-items:center;gap:0.4rem;font-size:0.94rem"
+        >
+          ${icon("settings", { size: 16 })}
+          <span>Tự bật / tắt bằng tay</span>
         </button>
       </div>
-      <p style="font-size:0.78rem;color:var(--text-light);margin:0.5rem 0 0">
-        ${diorama.scenario ? `Kịch bản đang liên kết: <strong>${escapeHtml(diorama.scenario.title)}</strong>` : "Chưa gắn kịch bản tự động."}
+      <p style="font-size:0.88rem;color:var(--text-muted);margin:0.65rem 0 0;line-height:1.5">
+        ${diorama.scenario ? `Bài thực hành đang gắn: <strong style="color:var(--text)">${escapeHtml(diorama.scenario.title)}</strong>` : "Chưa gắn bài thực hành tự động."}
       </p>
     `;
   }
 
   function renderGatewaysSection() {
-    const el = document.getElementById("dio-gateways-card");
+    const el = document.getElementById("dio-gateways-body");
     if (!el || !diorama) return;
     el.innerHTML = `
-      <div class="card-header">
-        <h2 class="card-title">📡 Gateway gắn trên sa bàn (${diorama.gateways.length})</h2>
+      <div class="row-wrap" style="justify-content:space-between;margin-bottom:0.75rem">
+        <span style="font-size:0.94rem;color:var(--text-muted)">Số bộ điều khiển đang gắn: <strong style="color:var(--text)">${diorama.gateways.length}</strong></span>
         ${
           unassignedGateways.length > 0
             ? `<form class="row-wrap" data-form="attach-gateway">
-                <select class="select" name="gatewayId" style="width:auto">
+                <select class="select" name="gatewayId" style="width:auto;min-height:40px">
                   ${unassignedGateways
                     .map((g) => `<option value="${escapeHtml(g.id)}">${escapeHtml(g.name)} (${escapeHtml(g.macAddress)})</option>`)
                     .join("")}
                 </select>
-                <button type="submit" class="btn btn-sm btn-primary">+ Gắn Gateway</button>
+                <button type="submit" class="btn btn-sm btn-primary" style="min-height:40px">
+                  ${icon("plus", { size: 15 })}
+                  <span>Gắn Bộ điều khiển</span>
+                </button>
               </form>`
-            : `<a class="btn btn-sm" href="/gateways" data-link>Quản lý Gateway →</a>`
+            : `<a class="btn btn-sm" href="/gateways" data-link style="min-height:40px">Quản lý Bộ điều khiển</a>`
         }
       </div>
       ${
         diorama.gateways.length === 0
-          ? `<p style="color:var(--text-muted);margin:0">Chưa có gateway nào gắn vào sa bàn này.</p>`
+          ? `<p style="font-size:0.94rem;color:var(--text-muted);margin:0">Chưa có bộ điều khiển nào gắn vào trạm này.</p>`
           : `<div class="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Tên Gateway</th>
-                    <th>MAC Address</th>
+                    <th>Tên Bộ điều khiển</th>
+                    <th>Mã định danh</th>
                     <th>Bo mạch</th>
                     <th>Trạng thái</th>
                     <th>Cập nhật cuối</th>
@@ -157,7 +228,10 @@ export function renderDioramaDetail(container, { params }) {
                       <td><span class="badge ${g.online ? "badge-online" : "badge-offline"}">${g.online ? "Trực tuyến" : "Ngoại tuyến"}</span></td>
                       <td class="mono">${formatTimeAgo(g.lastSeenAt)}</td>
                       <td>
-                        <button class="btn btn-sm btn-danger" data-action="detach-gw" data-gw-id="${escapeHtml(g.id)}">Gỡ khỏi sa bàn</button>
+                        <button type="button" class="btn btn-sm btn-danger" data-action="detach-gw" data-gw-id="${escapeHtml(g.id)}" style="min-height:40px">
+                          ${icon("trash", { size: 14 })}
+                          <span>Gỡ khỏi trạm</span>
+                        </button>
                       </td>
                     </tr>`
                     )
@@ -175,52 +249,82 @@ export function renderDioramaDetail(container, { params }) {
     const allDevices = (diorama.gateways || []).flatMap((g) =>
       (g.devices || []).map((dev) => ({ ...dev, gatewayName: g.name, gatewayOnline: g.online }))
     );
+    const sensors = allDevices.filter((d) => d.kind === "SENSOR");
+    const controls = allDevices.filter((d) => d.kind !== "SENSOR");
+
+    const renderDeviceCard = (dev) => {
+      const canToggle = isToggleableActuator(dev);
+      const ui = canToggle ? toggleCtrl.getUiState(dev) : null;
+      const typeLabel = deviceTypeLabel(dev.deviceType);
+      const showSubLabel = typeLabel && typeLabel.toLowerCase() !== String(dev.name || "").trim().toLowerCase();
+      return `
+        <div class="card" style="box-shadow:none;background:var(--surface-alt);display:flex;flex-direction:column;justify-content:space-between;gap:0.55rem">
+          <div>
+            <div class="card-header" style="margin-bottom:0.4rem">
+              <div class="row-wrap" style="gap:0.45rem;min-width:0">
+                <span style="display:inline-flex;align-items:center;color:var(--primary)">${renderDeviceIcon(dev.deviceType, 18)}</span>
+                <a class="subtle-device-link" href="/devices/${encodeURIComponent(dev.id)}" data-link style="font-size:0.95rem">
+                  ${escapeHtml(dev.name)}
+                </a>
+              </div>
+              ${
+                ui
+                  ? `<span class="badge ${ui.badgeClass}">${ui.badgeText}</span>`
+                  : `<span class="badge badge-off">${dev.kind === "SENSOR" ? "Cảm biến" : "Hiển thị"}</span>`
+              }
+            </div>
+            ${
+              showSubLabel
+                ? `<div style="font-size:0.86rem;color:var(--text-muted);margin-bottom:0.4rem">${escapeHtml(typeLabel)}</div>`
+                : ""
+            }
+            ${
+              !ui
+                ? `<div class="mono" style="font-size:0.9rem;font-weight:700;color:var(--text);margin-bottom:0.55rem">${formatDeviceSummary(dev)}</div>`
+                : ""
+            }
+            <div style="margin-bottom:0.3rem">${formatPortBadges(dev.attributeMapping)}</div>
+          </div>
+          <div class="row-wrap" style="justify-content:space-between;padding-top:0.35rem;border-top:1px solid var(--border)">
+            ${
+              ui
+                ? `<button type="button" class="btn btn-sm ${ui.btnClass || ""}" data-action="toggle-device" data-dev-id="${escapeHtml(dev.id)}" ${ui.disabled ? "disabled" : ""} style="min-height:40px">${ui.btnText}</button>`
+                : `<span></span>`
+            }
+            <a class="btn btn-sm" href="/devices/${encodeURIComponent(dev.id)}" data-link style="min-height:40px">Chi tiết cổng</a>
+          </div>
+        </div>`;
+    };
 
     el.innerHTML = `
       <div class="card-header">
-        <h2 class="card-title">🔌 Danh sách thiết bị (${allDevices.length})</h2>
-        <a class="btn btn-sm" href="/devices" data-link>Xem tất cả thiết bị →</a>
+        <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+          ${icon("plug", { size: 18 })}
+          <span>Thiết bị trong trạm (${allDevices.length})</span>
+        </h2>
+        <a class="btn btn-sm" href="/devices" data-link style="min-height:40px">Tất cả thiết bị</a>
       </div>
       ${
         allDevices.length === 0
-          ? `<p style="color:var(--text-muted);margin:0">Chưa có thiết bị nào trên sa bàn.</p>`
-          : `<div class="grid-cards">
-              ${allDevices
-                .map((dev) => {
-                  const canToggle = isToggleableActuator(dev);
-                  const ui = canToggle ? toggleCtrl.getUiState(dev) : null;
-                  return `
-                  <div class="card" style="box-shadow:none;background:var(--surface-alt)">
-                    <div class="card-header" style="margin-bottom:0.45rem">
-                      <div class="row-wrap">
-                        <span>${deviceTypeIcon(dev.deviceType)}</span>
-                        <a href="/devices/${encodeURIComponent(dev.id)}" data-link><strong>${escapeHtml(dev.name)}</strong></a>
-                      </div>
-                      ${
-                        ui
-                          ? `<span class="badge ${ui.badgeClass}">${ui.badgeText}</span>`
-                          : `<span class="badge badge-off">${dev.kind}</span>`
-                      }
-                    </div>
-                    <div style="font-size:0.82rem;color:var(--text-muted);margin-bottom:0.45rem">
-                      ${escapeHtml(deviceTypeLabel(dev.deviceType))}
-                    </div>
-                    <div style="margin-bottom:0.5rem">${formatPortBadges(dev.attributeMapping)}</div>
-                    <div class="mono" style="font-size:0.84rem;font-weight:600;margin-bottom:0.65rem">
-                      ${formatDeviceSummary(dev)}
-                    </div>
-                    <div class="row-wrap" style="justify-content:space-between">
-                      ${
-                        ui
-                          ? `<button class="btn btn-sm ${ui.btnClass || ""}" data-action="toggle-device" data-dev-id="${escapeHtml(dev.id)}" ${ui.disabled ? "disabled" : ""}>${ui.btnText}</button>`
-                          : `<span></span>`
-                      }
-                      <a class="btn btn-sm" href="/devices/${encodeURIComponent(dev.id)}" data-link>Cấu hình port & chi tiết</a>
-                    </div>
-                  </div>`;
-                })
-                .join("")}
-            </div>`
+          ? `<p style="font-size:0.94rem;color:var(--text-muted);margin:0">Chưa có thiết bị nào trên trạm.</p>`
+          : `${
+              sensors.length > 0
+                ? `<h3 class="device-section-label" style="font-size:0.94rem;color:var(--text);text-transform:none;letter-spacing:0;margin:0.35rem 0 0.6rem;display:flex;align-items:center;gap:0.4rem">
+                     ${icon("activity", { size: 16 })}
+                     <span>Cảm biến (${sensors.length})</span>
+                   </h3>
+                   <div class="grid-cards" style="margin-bottom:1.15rem">${sensors.map(renderDeviceCard).join("")}</div>`
+                : ""
+            }
+            ${
+              controls.length > 0
+                ? `<h3 class="device-section-label" style="font-size:0.94rem;color:var(--text);text-transform:none;letter-spacing:0;margin:0.35rem 0 0.6rem;display:flex;align-items:center;gap:0.4rem">
+                     ${icon("settings", { size: 16 })}
+                     <span>Thiết bị Điều khiển &amp; Hiển thị (${controls.length})</span>
+                   </h3>
+                   <div class="grid-cards">${controls.map(renderDeviceCard).join("")}</div>`
+                : ""
+            }`
       }
     `;
   }
@@ -243,7 +347,7 @@ export function renderDioramaDetail(container, { params }) {
         const descEl = document.getElementById("dio-detail-desc");
         const greetInput = document.getElementById("dio-lcd-greeting-input");
         if (nameEl) nameEl.textContent = diorama.name;
-        if (descEl) descEl.textContent = diorama.description || "Quản lý Gateway, thiết bị và chế độ kịch bản tự động.";
+        if (descEl) descEl.textContent = formatStudentStationDesc(diorama.description);
         if (greetInput && document.activeElement !== greetInput) {
           greetInput.value = diorama.lcdGreeting || "Tram Quan Trac";
         }

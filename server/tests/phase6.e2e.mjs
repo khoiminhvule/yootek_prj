@@ -155,11 +155,13 @@ async function runE2E() {
       assert.ok(!tplText.includes(forbidden), `Sensitive/pricing text "${forbidden}" must not appear on /diorama-templates`);
     }
 
-    // /learning-topics: must render 5 student-friendly cards without technical "Nguyên lý hoạt động"
+    // /learning-topics: must render 5 compact STEM cards without technical "Nguyên lý hoạt động", with expandable 2-subcard details
     await page.goto(`${baseUrl}/learning-topics`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".grid-cards .card");
     const topicsCount = await page.locator(".grid-cards .card").count();
     assert.equal(topicsCount, 5, "All 5 STEM learning topics must render");
+    await page.locator('[data-action="toggle-topic"]').first().click();
+    await page.waitForSelector(".topic-subgrid");
     const topicsBody = await page.textContent("body");
     assert.ok(!topicsBody.includes("Nguyên lý hoạt động"), "Technical Nguyên lý hoạt động label must be removed");
     assert.ok(!topicsBody.includes("PCF8574") && !topicsBody.includes("40 bit"), "Advanced circuit jargon must be removed");
@@ -178,19 +180,24 @@ async function runE2E() {
       assert.ok(!simInitialText.includes(secret), `Forbidden identifier "${secret}" leaked in /simulation`);
     }
 
-    // Verify Wiring tab shows 8 devices without BOM pricing or CSV link
+    // Verify Wiring tab shows visual ESP32 board diagram without pricing or CSV link
     await page.click('[data-tab="wiring"]');
+    await page.waitForSelector(".board-diagram");
     const wiringTabText = await page.locator("#studio-tab-body").textContent();
     assert.ok(!wiringTabText.includes("670.000") && !wiringTabText.includes("CSV"), "Wiring tab must not expose pricing or CSV");
     const wiringStatus = await page.locator('[data-testid="wiring-status"]').textContent();
     assert.ok(wiringStatus?.includes("Đấu nối hợp lệ"), "Default Scenario #11 wiring must be valid");
 
-    // Verify Interactive Random-Number Manual Mode holds exact user values accurately
+    // Verify Interactive Random-Number Manual Mode holds exact user values accurately using unified Run/Stop button
     await page.fill('[data-testid="stim-num-pm25"]', "135");
     await page.fill('[data-testid="stim-num-co2"]', "850");
     await page.selectOption("#studio-speed", "0");
     await page.click('[data-testid="run-sim-btn"]');
-    await waitFor(async () => !(await page.locator('[data-testid="run-sim-btn"]').isDisabled()), 15000);
+    await waitFor(async () => {
+      const runningAttr = await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
+      const disabled = await page.locator('[data-testid="run-sim-btn"]').isDisabled();
+      return runningAttr === "false" && !disabled;
+    }, 15000);
 
     const manualPm = await page.locator("#hud-pm25").textContent();
     const manualCo2 = await page.locator("#hud-co2").textContent();
@@ -213,9 +220,10 @@ async function runE2E() {
     await page.click('[data-testid="run-sim-btn"]');
 
     await waitFor(async () => {
+      const runningAttr = await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
       const disabled = await page.locator('[data-testid="run-sim-btn"]').isDisabled();
       const objCount = await page.locator(".obj-item.passed").count();
-      return !disabled && objCount === 4;
+      return runningAttr === "false" && !disabled && objCount === 4;
     }, 15000);
 
     const studioLcd = await page.locator("#studio-lcd").textContent();
@@ -230,10 +238,11 @@ async function runE2E() {
       assert.ok(box && box.width > 100 && box.height > 50, `Oscilloscope ${id} must render`);
     }
 
-    // Verify Tab 5 (Grading Summary)
+    // Verify Tab 5 (4-Criteria Grading Breakdown & Summary)
     await page.click('[data-tab="grading"]');
     const gradingText = await page.locator('[data-testid="grading-summary"]').textContent();
     assert.ok(gradingText?.includes("100/100"), "Grading summary must show 100/100");
+    assert.equal(await page.locator(".grade-row").count(), 4, "Grading tab must display all 4 rubric criteria rows");
 
     const scenObj = await fetch(`${baseUrl}/api/scenarios/c2-tram-quan-trac-moi-truong`).then((r) => r.json());
     assert.ok(scenObj?.id, "Scenario #11 ID must exist");

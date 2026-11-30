@@ -6,13 +6,34 @@ import {
   sseClient
 } from "../api/client.js";
 import { aqiBadgeMeta, computeAqi, formatLcd1602Lines } from "../data/scenario11.js";
+import { icon } from "../icons.js";
 import { StationScene3D } from "../scene/station3d.js";
 import {
   createToggleController,
-  deviceTypeIcon,
   formatDeviceSummary,
   isToggleableActuator
 } from "./deviceUiHelper.js";
+
+const DEVICE_ICON_MAP = {
+  DUST_PM25: "wind",
+  CO2_SENSOR: "cloud",
+  TEMP_HUMIDITY: "thermometer",
+  BUTTON: "circle-dot",
+  LCD_1602: "monitor",
+  FAN: "wind",
+  LED: "alert-triangle",
+  BUZZER: "volume-2",
+  LIGHT: "zap",
+  SCREEN: "monitor",
+  PUMP: "droplets",
+  MIST: "droplets",
+  SOLAR: "zap",
+  WIND: "wind"
+};
+
+function renderDeviceIcon(deviceType, size = 16) {
+  return icon(DEVICE_ICON_MAP[deviceType] || "plug", { size });
+}
 
 export function renderDioramaModelView(container, { params, mode = "view" }) {
   const dioramaId = params.id;
@@ -23,6 +44,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   let selectedObjectName = "";
   let activeTopic = null;
   let lcdPage = 0;
+  let stationMode = "autonomous";
 
   // Live sensor stimulus local state synced with sliders
   const stim = { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 };
@@ -43,19 +65,52 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
       <div class="page-container">
         <div class="page-header">
           <div>
-            <div class="row-wrap" style="font-size:0.85rem;margin-bottom:0.2rem">
-              <a href="/dioramas" data-link>← Sa bàn</a>
-              <span>/</span>
-              <a href="/dioramas/${encodeURIComponent(dioramaId)}" data-link id="dio-back-name">Chi tiết</a>
-            </div>
             <h1 class="page-title" id="dio-title">
-              ${mode === "view" ? "Xem Sa bàn 3D Trực tiếp" : "Cấu hình Mô hình 3D (.GLB) & Bindings"}
+              ${mode === "view" ? "Trạm Quan Trắc 3D Trực tiếp" : "Cấu hình Mô hình 3D (.GLB) &amp; Liên kết"}
             </h1>
+            <p class="page-subtitle">
+              ${
+                mode === "view"
+                  ? "Quan sát trạm 3D trực tiếp, thử mức độ ô nhiễm và nhấn vào thiết bị trên mô hình để xem bài học."
+                  : "Tải tệp .GLB tùy chỉnh và liên kết từng bộ phận 3D với thiết bị hoặc bài học STEM."
+              }
+            </p>
           </div>
           <div class="row-wrap">
-            <a class="btn ${mode === "view" ? "btn-primary" : ""}" href="/dioramas/${encodeURIComponent(dioramaId)}/view" data-link>👁 Chế độ Xem 3D</a>
-            <a class="btn ${mode === "model" ? "btn-primary" : ""}" href="/dioramas/${encodeURIComponent(dioramaId)}/model" data-link>🧩 Cấu hình .GLB</a>
-            <a class="btn btn-success" href="/simulation?dioramaId=${encodeURIComponent(dioramaId)}" data-link>🧪 Mở Xưởng Lập trình</a>
+            ${
+              mode === "view"
+                ? `<div class="seg-group" id="live-mode-group" role="group" aria-label="Chế độ hoạt động">
+                    <button type="button" class="seg-btn ${stationMode === "autonomous" ? "active" : ""}" data-action="set-station-mode" data-mode="autonomous" style="min-height:40px;display:inline-flex;align-items:center;gap:0.4rem">
+                      ${icon("cpu", { size: 15 })}
+                      <span>Tự động theo AQI</span>
+                    </button>
+                    <button type="button" class="seg-btn ${stationMode === "manual" ? "active" : ""}" data-action="set-station-mode" data-mode="manual" style="min-height:40px;display:inline-flex;align-items:center;gap:0.4rem">
+                      ${icon("sliders", { size: 15 })}
+                      <span>Tự bật / tắt</span>
+                    </button>
+                  </div>
+                  <details class="action-menu">
+                    <summary class="btn btn-sm" style="min-height:40px">
+                      ${icon("settings", { size: 15 })}
+                      <span>Cài đặt</span>
+                      ${icon("chevron-down", { size: 14 })}
+                    </summary>
+                    <div class="action-menu-panel">
+                      <a class="action-menu-item" href="/dioramas/${encodeURIComponent(dioramaId)}" data-link style="min-height:40px">
+                        ${icon("monitor", { size: 15 })}
+                        <span>Đổi lời chào LCD &amp; Chi tiết</span>
+                      </a>
+                      <a class="action-menu-item" href="/dioramas/${encodeURIComponent(dioramaId)}/model" data-link style="min-height:40px">
+                        ${icon("layers", { size: 15 })}
+                        <span>Đổi mô hình 3D (.GLB)</span>
+                      </a>
+                    </div>
+                  </details>`
+                : `<a class="btn btn-primary" href="/dioramas/${encodeURIComponent(dioramaId)}/view" data-link style="min-height:40px">
+                    ${icon("arrow-left", { size: 16 })}
+                    <span>Quay lại Trạm 3D</span>
+                  </a>`
+            }
           </div>
         </div>
 
@@ -64,31 +119,43 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
             <div class="viewport-box" id="diorama-3d-stage">
               <div class="viewport-overlay-top">
                 <div class="camera-bar">
-                  <button class="cam-btn" type="button" data-cam="overview">🏠 Toàn cảnh Trạm</button>
-                  <button class="cam-btn" type="button" data-cam="lcd">🖥 Cận cảnh LCD & Cảm biến</button>
-                  <button class="cam-btn" type="button" data-cam="board">🔌 Bo mạch ESP32</button>
+                  <button class="cam-btn" type="button" data-cam="overview" style="min-height:40px;display:inline-flex;align-items:center;gap:0.35rem">
+                    ${icon("camera", { size: 14 })}
+                    <span>Quan sát trạm</span>
+                  </button>
+                  <button class="cam-btn" type="button" data-cam="lcd" style="min-height:40px;display:inline-flex;align-items:center;gap:0.35rem">
+                    ${icon("monitor", { size: 14 })}
+                    <span>Xem cảm biến &amp; màn hình</span>
+                  </button>
+                  <button class="cam-btn" type="button" data-cam="board" style="min-height:40px;display:inline-flex;align-items:center;gap:0.35rem">
+                    ${icon("cpu", { size: 14 })}
+                    <span>Bộ não ESP32</span>
+                  </button>
                 </div>
                 <div class="row-wrap">
-                  <span id="live-aqi-pill" class="aqi-pill aqi-good">AQI: —</span>
+                  <span id="live-aqi-pill" class="aqi-pill aqi-good" title="Trạng thái chất lượng không khí mô phỏng (tính từ PM2.5 và CO₂)">AQI: —</span>
                 </div>
               </div>
             </div>
 
-            <div class="card" style="padding:0.75rem 1rem">
+            <div class="card" style="padding:0.85rem 1rem">
               <div class="row-wrap" style="justify-content:space-between;align-items:center">
-                <div class="row-wrap">
+                <div class="row-wrap" style="gap:0.85rem">
                   <div class="lcd-widget" id="live-lcd">
                     <div class="lcd-line">Tram Quan Trac  </div>
                     <div class="lcd-line">PM:38 CO2:520   </div>
                   </div>
-                  <div style="font-size:0.82rem;color:var(--text-muted)">
-                    <div><strong>Màn hình LCD 1602 (I2C 0x27)</strong></div>
-                    <div>Nhấn trực tiếp các bộ phận trên mô hình 3D để mở bài học STEM.</div>
+                  <div style="font-size:0.88rem;color:var(--text-muted);line-height:1.45">
+                    <div style="color:var(--text)"><strong>Màn hình LCD hiển thị tại trạm</strong></div>
+                    <div>Nhấn trực tiếp vào các bộ phận trên mô hình 3D để mở kiến thức STEM.</div>
                   </div>
                 </div>
                 ${
                   mode === "view"
-                    ? `<button class="btn btn-sm" type="button" data-action="pulse-button">🔘 Nhấn nút kiểm tra (DI1)</button>`
+                    ? `<button class="btn btn-sm" type="button" data-action="pulse-button" style="min-height:40px">
+                        ${icon("circle-dot", { size: 15 })}
+                        <span>Đổi trang màn hình</span>
+                      </button>`
                     : ""
                 }
               </div>
@@ -98,29 +165,41 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
               mode === "view"
                 ? `<div class="card">
                     <div class="card-header">
-                      <h2 class="card-title">🎛 Tiêm giá trị môi trường thực tế (MQTT down/sim → Virtual ESP32)</h2>
+                      <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+                        ${icon("sliders", { size: 18 })}
+                        <span>Thử thay đổi môi trường không khí</span>
+                      </h2>
                       <div class="row-wrap">
-                        <button class="btn btn-sm" type="button" data-preset="clean">🌿 Sạch (38/520)</button>
-                        <button class="btn btn-sm" type="button" data-preset="warn">⚠ Cảnh báo (125/1150)</button>
-                        <button class="btn btn-sm btn-danger" type="button" data-preset="danger">🚨 Nguy hại (185/1650)</button>
+                        <button class="btn btn-sm" type="button" data-preset="clean" style="min-height:40px">
+                          ${icon("wind", { size: 15 })}
+                          <span>Không khí sạch</span>
+                        </button>
+                        <button class="btn btn-sm" type="button" data-preset="warn" style="min-height:40px">
+                          ${icon("alert-triangle", { size: 15 })}
+                          <span>Bụi &amp; CO₂ tăng</span>
+                        </button>
+                        <button class="btn btn-sm btn-danger" type="button" data-preset="danger" style="min-height:40px">
+                          ${icon("alert-octagon", { size: 15 })}
+                          <span>Ô nhiễm nguy hại</span>
+                        </button>
                       </div>
                     </div>
                     <div class="stimuli-grid">
                       <div class="slider-card">
-                        <div class="slider-head"><span>Bụi mịn PM2.5</span><span class="mono" id="val-pm25">38.5 µg/m³</span></div>
-                        <input type="range" min="0" max="500" step="1" value="38.5" data-stim="pm25" />
+                        <div class="slider-head"><label for="stim-range-pm25">Bụi mịn PM2.5</label><span class="mono" id="val-pm25">38.5 µg/m³</span></div>
+                        <input id="stim-range-pm25" type="range" min="0" max="500" step="1" value="38.5" data-stim="pm25" aria-label="Bụi mịn PM2.5" />
                       </div>
                       <div class="slider-card">
-                        <div class="slider-head"><span>Khí CO₂</span><span class="mono" id="val-co2">520 ppm</span></div>
-                        <input type="range" min="400" max="5000" step="10" value="520" data-stim="co2" />
+                        <div class="slider-head"><label for="stim-range-co2">Khí CO₂</label><span class="mono" id="val-co2">520 ppm</span></div>
+                        <input id="stim-range-co2" type="range" min="400" max="5000" step="10" value="520" data-stim="co2" aria-label="Khí CO₂" />
                       </div>
                       <div class="slider-card">
-                        <div class="slider-head"><span>Nhiệt độ</span><span class="mono" id="val-temp">27.8 °C</span></div>
-                        <input type="range" min="0" max="50" step="0.5" value="27.8" data-stim="temp" />
+                        <div class="slider-head"><label for="stim-range-temp">Nhiệt độ</label><span class="mono" id="val-temp">27.8 °C</span></div>
+                        <input id="stim-range-temp" type="range" min="0" max="50" step="0.5" value="27.8" data-stim="temp" aria-label="Nhiệt độ" />
                       </div>
                       <div class="slider-card">
-                        <div class="slider-head"><span>Độ ẩm</span><span class="mono" id="val-humidity">64 %RH</span></div>
-                        <input type="range" min="20" max="100" step="1" value="64" data-stim="humidity" />
+                        <div class="slider-head"><label for="stim-range-humidity">Độ ẩm</label><span class="mono" id="val-humidity">64 %RH</span></div>
+                        <input id="stim-range-humidity" type="range" min="20" max="100" step="1" value="64" data-stim="humidity" aria-label="Độ ẩm" />
                       </div>
                     </div>
                   </div>`
@@ -140,15 +219,24 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     return `
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">📦 Tải lên mô hình 3D (.GLB tối đa 50 MB)</h2>
-          <button class="btn btn-sm btn-danger" type="button" data-action="reset-model">Khôi phục Trạm mặc định</button>
+          <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+            ${icon("layers", { size: 18 })}
+            <span>Tải lên mô hình 3D (.GLB tối đa 50 MB)</span>
+          </h2>
+          <button class="btn btn-sm btn-danger" type="button" data-action="reset-model" style="min-height:40px">
+            ${icon("refresh", { size: 14 })}
+            <span>Khôi phục Trạm mặc định</span>
+          </button>
         </div>
         <form class="row-wrap" data-form="upload-glb">
-          <input class="input" style="flex:1" type="file" name="file" accept=".glb" required />
-          <button class="btn btn-primary" type="submit">⬆ Tải .GLB lên Sa bàn</button>
+          <input class="input" style="flex:1;min-height:40px" type="file" name="file" accept=".glb" required />
+          <button class="btn btn-primary" type="submit" style="min-height:40px">
+            ${icon("save", { size: 16 })}
+            <span>Tải .GLB lên Sa bàn</span>
+          </button>
         </form>
-        <p style="font-size:0.78rem;color:var(--text-light);margin:0.5rem 0 0">
-          Mặc định dùng mô hình 3D Procedural Trạm quan trắc môi trường. Khi tải tệp <code>.glb</code>, hệ thống tự trích xuất danh sách Mesh & AnimationClip để gắn với thiết bị.
+        <p style="font-size:0.86rem;color:var(--text-muted);margin:0.55rem 0 0">
+          Mặc định dùng mô hình 3D Trạm quan trắc môi trường. Khi tải tệp <code>.glb</code>, hệ thống tự trích xuất danh sách Mesh &amp; AnimationClip để gắn với thiết bị.
         </p>
       </div>
     `;
@@ -222,43 +310,100 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     const el = document.getElementById("live-devices-card");
     if (!el || !viewData) return;
 
+    const allDevs = viewData.devices || [];
+    const sensors = allDevs.filter((d) => d.kind === "SENSOR");
+    const actuators = allDevs.filter((d) => isToggleableActuator(d));
+    const displays = allDevs.filter((d) => d.kind !== "SENSOR" && !isToggleableActuator(d));
+
     el.innerHTML = `
-      <div class="card-header">
-        <h2 class="card-title">⚡ Thiết bị trực tiếp (${viewData.devices.length})</h2>
+      <div class="card-header" style="margin-bottom:0.6rem">
+        <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+          ${icon("cpu", { size: 18 })}
+          <span>Trạng thái Thiết bị Trạm</span>
+        </h2>
+        <span class="badge">${allDevs.length} thiết bị</span>
       </div>
-      <div style="display:flex;flex-direction:column;gap:0.55rem">
-        ${viewData.devices
-          .map((dev) => {
-            const canToggle = isToggleableActuator(dev);
-            const ui = canToggle ? toggleCtrl.getUiState(dev) : null;
-            return `
-            <div style="border:1px solid var(--border);border-radius:8px;padding:0.55rem 0.65rem;background:var(--surface-alt)" data-device-row="${escapeHtml(dev.slug || dev.id)}">
-              <div class="row-wrap" style="justify-content:space-between;margin-bottom:0.25rem">
-                <a href="/devices/${encodeURIComponent(dev.id)}" data-link style="font-weight:700;font-size:0.86rem">
-                  ${deviceTypeIcon(dev.deviceType)} ${escapeHtml(dev.name)}
-                </a>
-                ${
-                  ui
-                    ? `<span class="badge ${ui.badgeClass}" data-badge-slug="${escapeHtml(dev.slug || dev.id)}">${ui.badgeText}</span>`
-                    : `<span class="badge badge-off">${dev.kind}</span>`
-                }
-              </div>
-              <div class="mono" style="font-size:0.78rem;color:var(--text-muted);margin-bottom:0.35rem">
-                ${formatDeviceSummary(dev)}
-              </div>
-              ${
-                ui
-                  ? `<div class="row-wrap" style="justify-content:flex-end">
-                      <button class="btn btn-sm ${ui.btnClass || ""}" type="button" data-action="toggle-device" data-dev-id="${escapeHtml(dev.id)}" ${ui.disabled ? "disabled" : ""}>
-                        ${ui.btnText}
-                      </button>
-                    </div>`
-                  : ""
-              }
-            </div>`;
-          })
-          .join("")}
-      </div>
+
+      ${
+        sensors.length > 0
+          ? `<div class="device-section-label" style="display:inline-flex;align-items:center;gap:0.35rem;color:var(--text-muted)">
+               ${icon("activity", { size: 14 })}
+               <span>Cảm biến đo môi trường</span>
+             </div>
+             <div class="sensor-mini-grid" style="margin-bottom:0.85rem">
+               ${sensors
+                 .map(
+                   (dev) => `
+                 <div class="sensor-mini-card" data-device-row="${escapeHtml(dev.slug || dev.id)}">
+                   <div style="font-size:0.84rem;margin-bottom:0.25rem">
+                     <a class="subtle-device-link" href="/devices/${encodeURIComponent(dev.id)}" data-link style="display:inline-flex;align-items:center;gap:0.35rem">
+                       ${renderDeviceIcon(dev.deviceType, 15)}
+                       <span>${escapeHtml(dev.name)}</span>
+                     </a>
+                   </div>
+                   <div class="mono" style="font-size:0.88rem;font-weight:700;color:var(--text)">
+                     ${formatDeviceSummary(dev)}
+                   </div>
+                 </div>`
+                 )
+                 .join("")}
+             </div>`
+          : ""
+      }
+
+      ${
+        actuators.length > 0
+          ? `<div class="device-section-label" style="display:inline-flex;align-items:center;gap:0.35rem;color:var(--text-muted)">
+               ${icon("sliders", { size: 14 })}
+               <span>Thiết bị Cảnh báo &amp; Lọc khí</span>
+             </div>
+             <div style="display:flex;flex-direction:column;gap:0.5rem;margin-bottom:${displays.length > 0 ? "0.85rem" : "0"}">
+               ${actuators
+                 .map((dev) => {
+                   const ui = toggleCtrl.getUiState(dev);
+                   return `
+                   <div class="actuator-row" data-device-row="${escapeHtml(dev.slug || dev.id)}">
+                     <a class="subtle-device-link" href="/devices/${encodeURIComponent(dev.id)}" data-link style="font-size:0.88rem;display:inline-flex;align-items:center;gap:0.35rem">
+                       ${renderDeviceIcon(dev.deviceType, 15)}
+                       <span>${escapeHtml(dev.name)}</span>
+                     </a>
+                     <div class="row-wrap" style="gap:0.4rem;flex-wrap:nowrap">
+                       <span class="badge ${ui.badgeClass}" data-badge-slug="${escapeHtml(dev.slug || dev.id)}">${ui.badgeText}</span>
+                       <button class="btn btn-sm ${ui.btnClass || ""}" type="button" data-action="toggle-device" data-dev-id="${escapeHtml(dev.id)}" ${ui.disabled ? "disabled" : ""} style="min-height:40px">
+                         ${ui.btnText}
+                       </button>
+                     </div>
+                   </div>`;
+                 })
+                 .join("")}
+             </div>`
+          : ""
+      }
+
+      ${
+        displays.length > 0
+          ? `<div class="device-section-label" style="display:inline-flex;align-items:center;gap:0.35rem;color:var(--text-muted)">
+               ${icon("monitor", { size: 14 })}
+               <span>Hiển thị tại trạm</span>
+             </div>
+             <div style="display:flex;flex-direction:column;gap:0.45rem">
+               ${displays
+                 .map(
+                   (dev) => `
+                 <div class="sensor-mini-card" data-device-row="${escapeHtml(dev.slug || dev.id)}">
+                   <div style="font-size:0.85rem;margin-bottom:0.2rem">
+                     <a class="subtle-device-link" href="/devices/${encodeURIComponent(dev.id)}" data-link style="display:inline-flex;align-items:center;gap:0.35rem">
+                       ${renderDeviceIcon(dev.deviceType, 15)}
+                       <span>${escapeHtml(dev.name)}</span>
+                     </a>
+                   </div>
+                   <div class="mono" style="font-size:0.82rem;color:var(--text-muted)">${formatDeviceSummary(dev)}</div>
+                 </div>`
+                 )
+                 .join("")}
+             </div>`
+          : ""
+      }
     `;
   }
 
@@ -268,9 +413,12 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     if (!activeTopic) {
       el.innerHTML = `
         <div class="card">
-          <h3 class="card-title" style="margin-bottom:0.35rem">📚 Kiến thức STEM 3D</h3>
-          <p style="font-size:0.83rem;color:var(--text-muted);margin:0">
-            Nhấn vào cảm biến bụi mịn, CO₂, DHT11, LCD 1602 hoặc quạt trên mô hình 3D để xem giới thiệu thiết bị.
+          <h3 class="card-title" style="margin-bottom:0.4rem;display:inline-flex;align-items:center;gap:0.45rem">
+            ${icon("book", { size: 17 })}
+            <span>Kiến thức STEM 3D</span>
+          </h3>
+          <p style="font-size:0.88rem;color:var(--text-muted);margin:0;line-height:1.5">
+            Nhấn vào cảm biến bụi mịn, CO₂, cảm biến nhiệt độ - độ ẩm, màn hình LCD 1602 hoặc quạt trên mô hình 3D để xem giới thiệu thiết bị.
           </p>
         </div>`;
       return;
@@ -279,22 +427,45 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     el.innerHTML = `
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">📖 ${escapeHtml(activeTopic.title)}</h3>
-          <button class="btn btn-sm" type="button" data-action="close-topic">✕</button>
+          <h3 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+            ${icon("book", { size: 17 })}
+            <span>${escapeHtml(activeTopic.title)}</span>
+          </h3>
+          <button class="btn btn-sm" type="button" data-action="close-topic" aria-label="Đóng bài học STEM" style="min-height:40px;min-width:40px">
+            ${icon("x", { size: 16 })}
+          </button>
         </div>
-        <p style="font-size:0.85rem;margin:0 0 0.65rem">${escapeHtml(activeTopic.summary || "")}</p>
+        <p style="font-size:0.9rem;color:var(--text);margin:0 0 0.7rem;line-height:1.5">${escapeHtml(activeTopic.summary || "")}</p>
+        ${
+          activeTopic.structure
+            ? `<div style="font-size:0.86rem;line-height:1.5;margin-bottom:0.7rem;background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.65rem 0.75rem">
+                <div style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:700;color:var(--text);margin-bottom:0.25rem">
+                  ${icon("layers", { size: 15 })}
+                  <span>Cấu tạo và kết nối</span>
+                </div>
+                <div style="white-space:pre-line;color:var(--text-muted)">${escapeHtml(String(activeTopic.structure).replace(/##\s*/g, ""))}</div>
+              </div>`
+            : ""
+        }
         ${
           activeTopic.principle
-            ? `<div class="alert alert-info" style="margin-bottom:0.65rem;font-size:0.8rem">
-                <strong>Hiểu nhanh:</strong> ${escapeHtml(activeTopic.principle)}
+            ? `<div class="alert alert-info" style="margin-bottom:0.7rem;font-size:0.86rem;line-height:1.5">
+                <div style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:700;margin-bottom:0.2rem">
+                  ${icon("info", { size: 15 })}
+                  <span>Hãy tưởng tượng!</span>
+                </div>
+                <div>${escapeHtml(activeTopic.principle)}</div>
               </div>`
             : ""
         }
         ${
           (activeTopic.components || []).length > 0
-            ? `<div style="font-size:0.82rem">
-                <strong>Thành phần chính:</strong>
-                <ul style="margin:0.3rem 0 0;padding-left:1.15rem">
+            ? `<div style="font-size:0.86rem;line-height:1.5">
+                <div style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:700;color:var(--text)">
+                  ${icon("cpu", { size: 15 })}
+                  <span>Các bộ phận cần nhận biết</span>
+                </div>
+                <ul style="margin:0.35rem 0 0;padding-left:1.15rem">
                   ${activeTopic.components
                     .map((c) => `<li><strong>${escapeHtml(c.name)}:</strong> ${escapeHtml(c.description || "")}</li>`)
                     .join("")}
@@ -342,12 +513,15 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     el.innerHTML = `
       <div class="card" style="margin-bottom:0.85rem">
         <div class="card-header">
-          <h3 class="card-title">🔗 Gắn Mesh 3D → Thiết bị</h3>
+          <h3 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+            ${icon("plug", { size: 17 })}
+            <span>Gắn Mesh 3D → Thiết bị</span>
+          </h3>
         </div>
         <form class="form-grid" data-form="bind-object">
           <div class="field">
-            <label>Tên Node / Mesh 3D ${selectedObjectName ? `(đang chọn: ${escapeHtml(selectedObjectName)})` : ""}</label>
-            <select class="select mono" name="objectName">
+            <label style="font-size:0.92rem">Tên Node / Mesh 3D ${selectedObjectName ? `(đang chọn: ${escapeHtml(selectedObjectName)})` : ""}</label>
+            <select class="select mono" name="objectName" style="min-height:40px">
               ${knownObjects
                 .map(
                   (name) =>
@@ -357,21 +531,27 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
             </select>
           </div>
           <div class="field">
-            <label>Thiết bị điều khiển / hiển thị</label>
-            <select class="select" name="deviceId">
+            <label style="font-size:0.92rem">Thiết bị điều khiển / hiển thị</label>
+            <select class="select" name="deviceId" style="min-height:40px">
               ${viewData.devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}</option>`).join("")}
             </select>
           </div>
-          <button class="btn btn-primary btn-sm" type="submit">Lưu liên kết Mesh</button>
+          <button class="btn btn-primary btn-sm" type="submit" style="min-height:40px">
+            ${icon("save", { size: 15 })}
+            <span>Lưu liên kết Mesh</span>
+          </button>
         </form>
 
-        <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.35rem">
+        <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.4rem">
           ${viewData.bindings
             .map(
               (b) => `
-            <div class="row-wrap" style="justify-content:space-between;font-size:0.8rem;border-bottom:1px solid var(--border);padding-bottom:0.25rem">
+            <div class="row-wrap" style="justify-content:space-between;font-size:0.85rem;border-bottom:1px solid var(--border);padding-bottom:0.35rem">
               <span><code class="mono">${escapeHtml(b.objectName)}</code> → ${escapeHtml(devById[b.deviceId]?.name || b.deviceId)}</span>
-              <button class="btn btn-sm btn-danger" type="button" data-action="unbind-obj" data-obj="${escapeHtml(b.objectName)}">Gỡ</button>
+              <button class="btn btn-sm btn-danger" type="button" data-action="unbind-obj" data-obj="${escapeHtml(b.objectName)}" style="min-height:40px">
+                ${icon("trash", { size: 14 })}
+                <span>Gỡ</span>
+              </button>
             </div>`
             )
             .join("")}
@@ -380,40 +560,49 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
 
       <div class="card" style="margin-bottom:0.85rem">
         <div class="card-header">
-          <h3 class="card-title">🎬 Gắn AnimationClip → Thiết bị</h3>
+          <h3 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+            ${icon("play", { size: 17 })}
+            <span>Gắn AnimationClip → Thiết bị</span>
+          </h3>
         </div>
         <form class="form-grid" data-form="bind-anim">
           <div class="field">
-            <label>Clip Name</label>
-            <select class="select mono" name="clipName">
+            <label style="font-size:0.92rem">Clip Name</label>
+            <select class="select mono" name="clipName" style="min-height:40px">
               ${knownClips.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}
             </select>
           </div>
           <div class="grid-2">
             <div class="field">
-              <label>Thiết bị</label>
-              <select class="select" name="deviceId">
+              <label style="font-size:0.92rem">Thiết bị</label>
+              <select class="select" name="deviceId" style="min-height:40px">
                 ${viewData.devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name)}</option>`).join("")}
               </select>
             </div>
             <div class="field">
-              <label>Trigger</label>
-              <select class="select" name="trigger">
+              <label style="font-size:0.92rem">Trigger</label>
+              <select class="select" name="trigger" style="min-height:40px">
                 <option value="WHILE_ON">WHILE_ON</option>
                 <option value="ON_TURN_ON">ON_TURN_ON</option>
                 <option value="ON_TURN_OFF">ON_TURN_OFF</option>
               </select>
             </div>
           </div>
-          <button class="btn btn-primary btn-sm" type="submit">Lưu Animation</button>
+          <button class="btn btn-primary btn-sm" type="submit" style="min-height:40px">
+            ${icon("save", { size: 15 })}
+            <span>Lưu Animation</span>
+          </button>
         </form>
-        <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.35rem">
+        <div style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.4rem">
           ${viewData.animationBindings
             .map(
               (a) => `
-            <div class="row-wrap" style="justify-content:space-between;font-size:0.8rem;border-bottom:1px solid var(--border);padding-bottom:0.25rem">
+            <div class="row-wrap" style="justify-content:space-between;font-size:0.85rem;border-bottom:1px solid var(--border);padding-bottom:0.35rem">
               <span><code class="mono">${escapeHtml(a.clipName)}</code> (${escapeHtml(a.trigger)}) → ${escapeHtml(devById[a.deviceId]?.name || a.deviceId)}</span>
-              <button class="btn btn-sm btn-danger" type="button" data-action="unbind-anim" data-clip="${escapeHtml(a.clipName)}">Gỡ</button>
+              <button class="btn btn-sm btn-danger" type="button" data-action="unbind-anim" data-clip="${escapeHtml(a.clipName)}" style="min-height:40px">
+                ${icon("trash", { size: 14 })}
+                <span>Gỡ</span>
+              </button>
             </div>`
             )
             .join("")}
@@ -422,25 +611,31 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">📚 Gắn Mesh → Bài học STEM</h3>
+          <h3 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
+            ${icon("book", { size: 17 })}
+            <span>Gắn Mesh → Bài học STEM</span>
+          </h3>
         </div>
         <form class="form-grid" data-form="bind-topic">
           <div class="field">
-            <label>Mesh 3D</label>
-            <select class="select mono" name="objectName">
+            <label style="font-size:0.92rem">Mesh 3D</label>
+            <select class="select mono" name="objectName" style="min-height:40px">
               ${knownObjects.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("")}
             </select>
           </div>
           <div class="field">
-            <label>Chủ đề kiến thức</label>
-            <select class="select" name="topicId">
+            <label style="font-size:0.92rem">Chủ đề kiến thức</label>
+            <select class="select" name="topicId" style="min-height:40px">
               <option value="">-- Gỡ chủ đề --</option>
               ${allTopics.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)}</option>`).join("")}
             </select>
           </div>
-          <button class="btn btn-primary btn-sm" type="submit">Lưu Chủ đề</button>
+          <button class="btn btn-primary btn-sm" type="submit" style="min-height:40px">
+            ${icon("save", { size: 15 })}
+            <span>Lưu Chủ đề</span>
+          </button>
         </form>
-        <div style="margin-top:0.65rem;display:flex;flex-direction:column;gap:0.25rem;font-size:0.78rem">
+        <div style="margin-top:0.65rem;display:flex;flex-direction:column;gap:0.3rem;font-size:0.84rem">
           ${(viewData.objectTopics || [])
             .map(
               (ot) => `<div><code class="mono">${escapeHtml(ot.objectName)}</code> → ${escapeHtml(topicById[ot.topicId]?.title || ot.topicId)}</div>`
@@ -516,14 +711,33 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     if (action === "toggle-device") {
       const dev = viewData?.devices?.find((d) => d.id === btn.dataset.devId);
       if (dev) await toggleCtrl.toggle(dev);
+    } else if (action === "set-station-mode") {
+      const nextMode = btn.dataset.mode === "manual" ? "manual" : "autonomous";
+      stationMode = nextMode;
+      for (const mBtn of container.querySelectorAll("[data-action='set-station-mode']")) {
+        mBtn.classList.toggle("active", mBtn.dataset.mode === stationMode);
+      }
+      if (viewData?.scenario?.id) {
+        try {
+          await dioramasApi.activateScenario(dioramaId, viewData.scenario.id, nextMode);
+          showToast(
+            nextMode === "autonomous"
+              ? "Trạm đã chuyển sang chế độ Tự động theo mức độ AQI."
+              : "Trạm đã chuyển sang chế độ Tự bật / tắt thiết bị bằng tay.",
+            "success"
+          );
+        } catch (err) {
+          showToast(err.message || "Không đổi được chế độ hoạt động.", "error");
+        }
+      }
     } else if (action === "pulse-button") {
       lcdPage = (lcdPage + 1) % 2;
       scene3d?.updateState({ buttonPressed: true });
       try {
         await dioramasApi.sendStimuli(dioramaId, { buttonPress: true });
-        showToast("Đã nhấn nút chuyển trang LCD (DI1).", "info");
+        showToast("Đã chuyển trang hiển thị trên màn hình LCD.", "info");
       } catch (err) {
-        showToast(err.message || "Không gửi được xung DI1.", "error");
+        showToast(err.message || "Không chuyển được trang màn hình.", "error");
       }
     } else if (action === "close-topic") {
       activeTopic = null;

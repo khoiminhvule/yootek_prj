@@ -1,5 +1,23 @@
 import { devicesApi, escapeHtml, showToast } from "../api/client.js";
 import { DEVICE_TYPE_META } from "../data/scenario11.js";
+import { icon } from "../icons.js";
+
+const DEVICE_ICON_MAP = {
+  DUST_PM25: "wind",
+  CO2_SENSOR: "cloud",
+  TEMP_HUMIDITY: "thermometer",
+  BUTTON: "circle-dot",
+  LCD_1602: "monitor",
+  SCREEN: "monitor",
+  FAN: "zap",
+  LED: "alert-triangle",
+  BUZZER: "bell",
+  LIGHT: "zap",
+  PUMP: "droplets",
+  MIST: "droplets",
+  SOLAR: "zap",
+  WIND: "wind"
+};
 
 export function formatPortBadges(attributeMapping = {}) {
   const entries = Object.entries(attributeMapping || {});
@@ -11,17 +29,21 @@ export function formatPortBadges(attributeMapping = {}) {
     .join(" ");
 }
 
-export function formatDeviceSummary(dev) {
+export function formatDeviceSummary(dev, { showRawVoltage = false } = {}) {
   const attrs = dev.attributes || {};
   switch (dev.deviceType) {
-    case "DUST_PM25":
-      return `${Number(attrs.value ?? 0).toFixed(1)} µg/m³ · ${escapeHtml(attrs.aqiLevel ?? "Tốt")} (${Number(attrs.volts ?? 0).toFixed(2)} V)`;
-    case "CO2_SENSOR":
-      return `${Math.round(Number(attrs.value ?? 400))} ppm (${Number(attrs.volts ?? 0).toFixed(2)} V)`;
+    case "DUST_PM25": {
+      const base = `${Number(attrs.value ?? 0).toFixed(1)} µg/m³ · ${escapeHtml(attrs.aqiLevel ?? "Tốt")}`;
+      return showRawVoltage ? `${base} (${Number(attrs.volts ?? 0).toFixed(2)} V)` : base;
+    }
+    case "CO2_SENSOR": {
+      const base = `${Math.round(Number(attrs.value ?? 400))} ppm`;
+      return showRawVoltage ? `${base} (${Number(attrs.volts ?? 0).toFixed(2)} V)` : base;
+    }
     case "TEMP_HUMIDITY":
-      return `${Number(attrs.temp ?? 25).toFixed(1)} °C · ${Number(attrs.humidity ?? 60).toFixed(0)} %RH`;
+      return `${Number(attrs.temp ?? 25).toFixed(1)} °C · ${Number(attrs.humidity ?? 60).toFixed(0)}%`;
     case "BUTTON":
-      return attrs.status ? "Đang nhấn (1)" : "Thả (0)";
+      return attrs.status ? "Đang nhấn" : "Chưa nhấn";
     case "LCD_1602":
       return `${escapeHtml((attrs.line1 || "").trim() || "Tram Quan Trac")} | ${escapeHtml((attrs.line2 || "").trim())}`;
     default:
@@ -29,12 +51,21 @@ export function formatDeviceSummary(dev) {
   }
 }
 
+export function formatStudentStationDesc(desc) {
+  const text = String(desc || "").trim();
+  if (!text || /8DI\/8DO|MQTT|ESP32/i.test(text)) {
+    return "Theo dõi bụi mịn PM2.5, khí CO₂, nhiệt độ, độ ẩm và tự động bật quạt lọc khí, đèn, còi cảnh báo.";
+  }
+  return text;
+}
+
 export function deviceTypeLabel(deviceType) {
   return DEVICE_TYPE_META[deviceType]?.label ?? deviceType;
 }
 
 export function deviceTypeIcon(deviceType) {
-  return DEVICE_TYPE_META[deviceType]?.icon ?? "🔌";
+  const iconName = DEVICE_ICON_MAP[deviceType] || "plug";
+  return `<span class="device-svg-icon">${icon(iconName, { size: 18 })}</span>`;
 }
 
 export function isToggleableActuator(dev) {

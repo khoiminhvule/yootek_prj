@@ -1,7 +1,7 @@
 # Trạng Thái Phiên Làm Việc
 
-- **Cập nhật lần cuối**: 2026-11-19 10:50 (+07:00)
-- **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Bảo mật thông tin & Tối ưu trải nghiệm học sinh THCS** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js (`/dioramas` & `/simulation`) + Kiểm thử hồi quy & E2E.
+- **Cập nhật lần cuối**: 2026-11-30 16:31 (+07:00)
+- **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Tái cấu trúc UI/UX & Nội dung Sư phạm THCS (Excel Audit + Đề xuất Word PHẦN I–V)** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js (`/dioramas` & `/simulation`) + Kiểm thử hồi quy, E2E & Browser Desktop/Mobile.
 
 ## Các quyết định đã chốt
 1. **Phạm vi kịch bản duy nhất**: **Kịch bản #11 (`c2-tram-quan-trac-moi-truong` — Trạm quan trắc môi trường)**, THCS *KHTN 6–9; Giáo dục địa phương*, gồm **8 thiết bị** (`DUST_PM25` `AI1`, `CO2_SENSOR` `AI2`, `TEMP_HUMIDITY` `AI3`/`ONEWIRE GPIO4`, `BUTTON` `DI1`, `LCD_1602` `I2C 0x27`, `FAN` `DO1`, `LED` `DO2`, `BUZZER` `DO3`).
@@ -13,7 +13,11 @@
    - Đã gỡ toàn bộ tên thương hiệu riêng, tên miền cũ, thông tin nhà cung cấp, giá linh kiện, xuất CSV bảng giá và dữ liệu tham chiếu ngoài dự án.
    - `/learning-topics`: nội dung được viết lại ngắn gọn, dễ hiểu cho học sinh THCS (không dùng thuật ngữ mạch điện chuyên sâu và bỏ mục *Nguyên lý hoạt động*).
    - `/diorama-templates`: chỉ hiển thị danh sách 8 thiết bị và nút **🔧 Dựng sa bàn trống tự động**.
-   - `/simulation`: mặc định chạy chế độ **Nhập số tự do** (`envMode: "manual"`, hỗ trợ nhập trực tiếp/kéo thanh trượt/🎲 Ngẫu nhiên và chuyển sang 📈 Kịch bản tự động 60s để chấm 4 mục tiêu), đồng thời ẩn khung gợi ý danh sách hàm Python.
+   - `/simulation`: mặc định chạy chế độ **Tự nhập số** (`envMode: "manual"`, hỗ trợ nhập trực tiếp/kéo thanh trượt/🎲 Ngẫu nhiên và chuyển sang 📈 Kịch bản 60s để chấm 4 mục tiêu), ẩn khung gợi ý danh sách hàm Python, gom nút điều khiển thành một thanh công cụ duy nhất phía trên màn hình cùng giao diện khối lệnh mặc định.
+7. **Tổ chức lại Dashboard & Tái cấu trúc UI/UX theo bảng đánh giá (12 vấn đề + 9 checklist)**:
+   - **Design System & SVG Icons ([`icons.js`](../src/icons.js), [`style.css`](../src/style.css))**: Thay thế emoji bằng bộ icon SVG thống nhất (47 icon), dùng `rem` (`>= 14px` nội dung, `16px` nút/nhãn, `>= 12px` chú thích), bảng màu WCAG AA (`>= 4.5:1`), bo góc 8/12px, thang khoảng cách 4/8/12/16/24px, vùng bấm `>= 40–44px`, `:focus-visible`, và responsive Mobile `390×844`.
+   - **Trang chủ (`/dioramas`) & Kiến thức STEM (`/learning-topics`)**: Trang chủ có dải hành trình 5 bước (`Khám phá → Lắp ráp → Lập trình → Thử nghiệm → Đánh giá`) + 3 thẻ khởi đầu trực quan (Quan sát 3D, Lập trình, Học kiến thức); Thư viện kiến thức dùng cấu trúc chuẩn *Thiết bị này dùng để làm gì?* → *Cấu tạo và kết nối* + *Các bộ phận cần nhận biết* + *Hãy tưởng tượng!*, kèm ghi chú chính xác khoa học (CO₂ không màu không mùi, vai trò quạt thông gió, ngưỡng mô phỏng thực hành). Khung 3D `/dioramas/:id/view` mở rộng `60vh` (tối thiểu `400px`).
+   - **Xưởng Thực hành & Lập trình (`/simulation`)**: Layout 2 cột thoáng rộng (`3D` | `440–560px` Editor + nút Mở rộng toàn màn hình + bottom sheet Mobile gọn 1 hàng stepper), giới thiệu *Người bảo vệ không khí sạch*, thanh tiến trình 5 bước (`Khám phá → Lập trình → Đặt ngưỡng → Chạy thử → Kết quả`), nút `Chạy thử chương trình` / `Dừng mô phỏng` thống nhất, `Âm còi: Tắt / Bật`, 4 nút tình huống nhanh (*Nhiều bụi*, *Phòng đông người*, *Ô nhiễm nghiêm trọng*, *Không khí tốt*), một nguồn ngưỡng duy nhất tại tab `Ngưỡng` (kèm sơ đồ luồng xử lý và ghi chú ngưỡng mô phỏng), giải thích dòng lệnh Python tương tác (`#python-code-explainer`), sơ đồ chân ESP32 tương tác (bấm/kéo-thả), đồ thị có trục/đơn vị/chip chọn kênh/nhãn ngưỡng chữ, và bảng chấm điểm 4 tiêu chí có gợi ý sửa lỗi.
 
 ## Công việc đã hoàn thành
 
@@ -23,7 +27,7 @@
 - **MQTT & Virtual ESP32**: [`topics.js`](../server/src/mqtt/topics.js) (`stem/<mac>/...`), [`broker.js`](../server/src/mqtt/broker.js), [`bridge.js`](../server/src/mqtt/bridge.js), [`environment.js`](../server/src/virtual/environment.js), [`VirtualGateway.js`](../server/src/virtual/VirtualGateway.js).
 
 ### Frontend Two-Web SPA (Phase 6 + Cập nhật)
-- **Cấu hình Vite & Shell**: [`package.json`](../package.json), [`vite.config.js`](../vite.config.js), [`vitest.config.js`](../vitest.config.js), [`index.html`](../index.html), [`style.css`](../src/style.css), [`main.js`](../src/main.js).
+- **Cấu hình Vite & Shell**: [`package.json`](../package.json), [`vite.config.js`](../vite.config.js), [`vitest.config.js`](../vitest.config.js), [`index.html`](../index.html), [`icons.js`](../src/icons.js), [`style.css`](../src/style.css), [`main.js`](../src/main.js).
 - **Dữ liệu, API/SSE & Cảnh 3D dùng chung**: [`client.js`](../src/api/client.js), [`scenario11.js`](../src/data/scenario11.js), [`station3d.js`](../src/scene/station3d.js).
 - **Web 1 — Quản lý Sa bàn & Thiết bị (`/dioramas`)**: [`deviceUiHelper.js`](../src/dioramas/deviceUiHelper.js), [`dioramaList.js`](../src/dioramas/dioramaList.js), [`dioramaDetail.js`](../src/dioramas/dioramaDetail.js), [`dioramaModelView.js`](../src/dioramas/dioramaModelView.js), [`gatewaysView.js`](../src/dioramas/gatewaysView.js), [`devicesView.js`](../src/dioramas/devicesView.js), [`templatesAndTopics.js`](../src/dioramas/templatesAndTopics.js).
 - **Web 2 — Xưởng Lập trình & Mô phỏng 3D (`/simulation`)**: [`frameLayout.js`](../src/sim/frameLayout.js), [`pythonEngine.js`](../src/sim/pythonEngine.js), [`simWorker.js`](../src/sim/simWorker.js), [`simClient.js`](../src/sim/simClient.js), [`oscilloscope.js`](../src/simulation/oscilloscope.js), [`blocklyEditor.js`](../src/simulation/blocklyEditor.js), [`studioView.js`](../src/simulation/studioView.js).
