@@ -180,6 +180,11 @@ async function runE2E() {
       assert.ok(!simInitialText.includes(secret), `Forbidden identifier "${secret}" leaked in /simulation`);
     }
 
+    // Verify consolidated 4-tab navigation (no stepper, no Ngưỡng tab)
+    assert.equal(await page.locator("#studio-stepper").count(), 0, "Stepper bar must be removed");
+    assert.equal(await page.locator('[data-tab="config"]').count(), 0, "Ngưỡng tab must be removed");
+    assert.equal(await page.locator("#studio-tabs .tab-btn").count(), 4, "Exactly 4 studio tabs must exist");
+
     // Verify Wiring tab shows visual ESP32 board diagram without pricing or CSV link
     await page.click('[data-tab="wiring"]');
     await page.waitForSelector(".board-diagram");
@@ -187,6 +192,37 @@ async function runE2E() {
     assert.ok(!wiringTabText.includes("670.000") && !wiringTabText.includes("CSV"), "Wiring tab must not expose pricing or CSV");
     const wiringStatus = await page.locator('[data-testid="wiring-status"]').textContent();
     assert.ok(wiringStatus?.includes("Đấu nối hợp lệ"), "Default Scenario #11 wiring must be valid");
+
+    // Verify Scratch Blockly workspace renders in Lập trình tab + live threshold validation + live LCD edit
+    await page.click('[data-tab="code"]');
+    await page.waitForSelector('[data-testid="scratch-blockly-workspace"] .blocklySvg');
+    await page.waitForSelector('[data-stem-field="pm25-danger"]');
+
+    // Trigger invalid danger <= warn inside Blockly (90 <= 100) and confirm inline error
+    await page.click('[data-stem-field="pm25-danger"]');
+    await page.waitForSelector(".blocklyHtmlInput");
+    await page.fill(".blocklyHtmlInput", "90");
+    await page.keyboard.press("Enter");
+    await waitFor(async () => await page.locator('[data-testid="block-validation-error"]').isVisible(), 5000);
+    const errText = await page.locator('[data-testid="block-validation-error"]').textContent();
+    assert.ok(errText?.includes("Nguy hại"), `Blockly inline validation must warn when danger <= warn (got ${errText})`);
+
+    // Restore valid PM2.5 danger = 150 and confirm warning disappears
+    await page.click('[data-stem-field="pm25-danger"]');
+    await page.waitForSelector(".blocklyHtmlInput");
+    await page.fill(".blocklyHtmlInput", "150");
+    await page.keyboard.press("Enter");
+    await waitFor(async () => !(await page.locator('[data-testid="block-validation-error"]').isVisible()), 5000);
+
+    // Edit LCD greeting directly inside Scratch LCD block (no Apply button)
+    await page.click('[data-stem-field="lcd-line1"]');
+    await page.waitForSelector(".blocklyHtmlInput");
+    await page.fill(".blocklyHtmlInput", "KHTN 8A Test");
+    await page.keyboard.press("Enter");
+    await waitFor(async () => {
+      const lcdNow = await page.locator("#studio-lcd").textContent();
+      return Boolean(lcdNow?.includes("KHTN 8A Test"));
+    }, 5000);
 
     // Verify Interactive Random-Number Manual Mode holds exact user values accurately using unified Run/Stop button
     await page.fill('[data-testid="stim-num-pm25"]', "135");
@@ -210,12 +246,8 @@ async function runE2E() {
     const randPmVal = Number(await page.locator('[data-testid="stim-num-pm25"]').inputValue());
     assert.ok(Number.isFinite(randPmVal) && randPmVal >= 0 && randPmVal <= 500, "Randomize button must populate valid PM2.5");
 
-    // Switch to Auto 60s Mode, set custom lcdGreeting in Tab 3, and verify 100/100 grading
+    // Switch to Auto 60s Mode and verify 100/100 grading with custom LCD greeting preserved
     await page.click('[data-testid="env-mode-auto"]');
-    await page.click('[data-tab="config"]');
-    await page.fill('[data-testid="lcd-greeting-input"]', "KHTN 8A Test");
-    await page.click('[data-form="studio-config"] button[type="submit"]');
-
     await page.selectOption("#studio-speed", "0");
     await page.click('[data-testid="run-sim-btn"]');
 
@@ -227,10 +259,11 @@ async function runE2E() {
     }, 15000);
 
     const studioLcd = await page.locator("#studio-lcd").textContent();
-    assert.ok(studioLcd?.includes("KHTN 8A Test"), "Studio LCD must show custom greeting");
+    assert.ok(studioLcd?.includes("KHTN 8A Test"), "Studio LCD must show custom greeting from Scratch block");
 
-    // Verify Tab 4 (4-channel Oscilloscope + Serial Console)
+    // Verify Đồ thị tab (single 3-chip filter bar + 4-channel Oscilloscope + Serial Console)
     await page.click('[data-tab="charts"]');
+    assert.equal(await page.locator("[data-chart-filter]").count(), 3, "Charts tab must keep only 1 row of 3 filter chips");
     const serialText = await page.locator('[data-testid="serial-console"]').textContent();
     assert.ok(serialText?.includes("PM2.5="), "Serial console must print PM2.5 telemetry");
     for (const id of ["scope-ch1", "scope-ch2", "scope-ch3", "scope-ch4"]) {
@@ -238,7 +271,7 @@ async function runE2E() {
       assert.ok(box && box.width > 100 && box.height > 50, `Oscilloscope ${id} must render`);
     }
 
-    // Verify Tab 5 (4-Criteria Grading Breakdown & Summary)
+    // Verify Kết quả tab (4-Criteria Grading Breakdown & Summary)
     await page.click('[data-tab="grading"]');
     const gradingText = await page.locator('[data-testid="grading-summary"]').textContent();
     assert.ok(gradingText?.includes("100/100"), "Grading summary must show 100/100");

@@ -1,12 +1,12 @@
 # Trạng Thái Phiên Làm Việc
 
-- **Cập nhật lần cuối**: 2026-11-30 16:31 (+07:00)
-- **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Tái cấu trúc UI/UX & Nội dung Sư phạm THCS (Excel Audit + Đề xuất Word PHẦN I–V)** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js (`/dioramas` & `/simulation`) + Kiểm thử hồi quy, E2E & Browser Desktop/Mobile.
+- **Cập nhật lần cuối**: 2026-12-01 21:45 (+07:00)
+- **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Gộp điều hướng 4 tab & Scratch Blockly (`zelos`) cho `/simulation`** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js + Blockly `13.5.0` (`zelos`) + Kiểm thử hồi quy, E2E & Browser Desktop/Mobile.
 
 ## Các quyết định đã chốt
 1. **Phạm vi kịch bản duy nhất**: **Kịch bản #11 (`c2-tram-quan-trac-moi-truong` — Trạm quan trắc môi trường)**, THCS *KHTN 6–9; Giáo dục địa phương*, gồm **8 thiết bị** (`DUST_PM25` `AI1`, `CO2_SENSOR` `AI2`, `TEMP_HUMIDITY` `AI3`/`ONEWIRE GPIO4`, `BUTTON` `DI1`, `LCD_1602` `I2C 0x27`, `FAN` `DO1`, `LED` `DO2`, `BUZZER` `DO3`).
 2. **Database Backend**: **PostgreSQL 18.6 + Prisma ORM** (cấu hình qua `.env`), cụm PostgreSQL cục bộ được quản lý tự động bởi [`postgresServer.js`](../server/src/db/postgresServer.js) với thư mục dữ liệu bền vững `server/data/pgdata/`.
-3. **Frontend Stack**: Vanilla JS ES Modules + Three.js (`^0.187.0`) + Vite (`^7.3.8`).
+3. **Frontend Stack**: Vanilla JS ES Modules + Three.js (`^0.187.0`) + Blockly (`^13.5.0`, renderer `zelos`) + Vite (`^7.3.8`).
 4. **Mô hình 3D**: Three.js Procedural 3D Trạm quan trắc mặc định + hỗ trợ upload `.glb` (`GLTFLoader` & `THREE.AnimationMixer`) trong `/dioramas/:id/model`.
 5. **Cấu trúc 2 Web**: `/dioramas` và `/simulation` dùng chung backend Node.js + PostgreSQL/Prisma + Embedded Aedes MQTT + Virtual ESP32 (`STEM-ENV-01`, topic `stem/...`), phục vụ thống nhất qua `dist/` trên Express hoặc qua Vite proxy khi phát triển.
 6. **Bảo mật thông tin khách hàng & đơn giản hoá giao diện**:
@@ -17,7 +17,7 @@
 7. **Tổ chức lại Dashboard & Tái cấu trúc UI/UX theo bảng đánh giá (12 vấn đề + 9 checklist)**:
    - **Design System & SVG Icons ([`icons.js`](../src/icons.js), [`style.css`](../src/style.css))**: Thay thế emoji bằng bộ icon SVG thống nhất (47 icon), dùng `rem` (`>= 14px` nội dung, `16px` nút/nhãn, `>= 12px` chú thích), bảng màu WCAG AA (`>= 4.5:1`), bo góc 8/12px, thang khoảng cách 4/8/12/16/24px, vùng bấm `>= 40–44px`, `:focus-visible`, và responsive Mobile `390×844`.
    - **Trang chủ (`/dioramas`) & Kiến thức STEM (`/learning-topics`)**: Trang chủ có dải hành trình 5 bước (`Khám phá → Lắp ráp → Lập trình → Thử nghiệm → Đánh giá`) + 3 thẻ khởi đầu trực quan (Quan sát 3D, Lập trình, Học kiến thức); Thư viện kiến thức dùng cấu trúc chuẩn *Thiết bị này dùng để làm gì?* → *Cấu tạo và kết nối* + *Các bộ phận cần nhận biết* + *Hãy tưởng tượng!*, kèm ghi chú chính xác khoa học (CO₂ không màu không mùi, vai trò quạt thông gió, ngưỡng mô phỏng thực hành). Khung 3D `/dioramas/:id/view` mở rộng `60vh` (tối thiểu `400px`).
-   - **Xưởng Thực hành & Lập trình (`/simulation`)**: Layout 2 cột thoáng rộng (`3D` | `440–560px` Editor + nút Mở rộng toàn màn hình + bottom sheet Mobile gọn 1 hàng stepper), giới thiệu *Người bảo vệ không khí sạch*, thanh tiến trình 5 bước (`Khám phá → Lập trình → Đặt ngưỡng → Chạy thử → Kết quả`), nút `Chạy thử chương trình` / `Dừng mô phỏng` thống nhất, `Âm còi: Tắt / Bật`, 4 nút tình huống nhanh (*Nhiều bụi*, *Phòng đông người*, *Ô nhiễm nghiêm trọng*, *Không khí tốt*), một nguồn ngưỡng duy nhất tại tab `Ngưỡng` (kèm sơ đồ luồng xử lý và ghi chú ngưỡng mô phỏng), giải thích dòng lệnh Python tương tác (`#python-code-explainer`), sơ đồ chân ESP32 tương tác (bấm/kéo-thả), đồ thị có trục/đơn vị/chip chọn kênh/nhãn ngưỡng chữ, và bảng chấm điểm 4 tiêu chí có gợi ý sửa lỗi.
+   - **Xưởng Thực hành & Lập trình (`/simulation`)**: Layout 2 cột (`3D` | `480–620px` Editor + nút Mở rộng toàn màn hình + bottom sheet Mobile), một thanh điều hướng duy nhất gồm **4 tab** (`Đấu nối | Lập trình | Đồ thị | Kết quả`) kèm dấu tích `✓` hoàn thành và nút `Bài mẫu` / `Mở rộng` cùng hàng (đã bỏ stepper 5 bước và bỏ tab `Ngưỡng`). Trình soạn thảo khối lệnh dùng **Blockly renderer `zelos`** kiểu Scratch 6 nhóm màu (`#FFBF00`, `#FFAB19`, `#5CB1D6`, `#9966FF`, `#59C059`, `#CF63CF`) chứa trực tiếp ô nhập ngưỡng, điều kiện lục giác, dropdown `bật/tắt`, lời chào LCD + nút `▶` gửi ra trạm 3D và kiểm tra lỗi `Nguy hại <= Cảnh báo` ngay trên khối; toàn bộ ngưỡng được lưu tập trung trong một store duy nhất (`state.thresholds`) tự động cập nhật đường ngưỡng đồ thị, LCD, Trạm 3D và mã Python theo thời gian thực (không cần nút "Áp dụng"). Tab `Đồ thị` chỉ giữ 1 hàng 3 chip lọc (`Tất cả | PM2.5 & CO₂ | Nhiệt & Thiết bị`), 1 banner chờ chung và tách Kênh 4 thành 2 trục (sóng vuông 0/1 Quạt/Đèn/Còi bên trái, Công suất W bên phải).
 
 ## Công việc đã hoàn thành
 

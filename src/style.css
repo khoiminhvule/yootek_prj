@@ -913,7 +913,7 @@ th {
 /* ---------- Web 2 Simulation Studio (2-Column & Legacy Grid) ---------- */
 .studio-layout-2col {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(440px, 42vw, 560px);
+  grid-template-columns: minmax(0, 1fr) clamp(480px, 46vw, 620px);
   gap: var(--sp-4);
   padding: var(--sp-4);
   flex: 1;
@@ -1077,45 +1077,50 @@ th {
 
 .studio-lcd-hud .lcd-widget {
   padding: var(--sp-2) var(--sp-3);
-  min-width: 195px;
+  min-width: 172px;
   display: flex;
   flex-direction: column;
   justify-content: center;
 }
 
 .studio-lcd-hud .lcd-line {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
 .hud-strip {
   display: grid;
-  grid-template-columns: minmax(90px, 1fr) minmax(82px, 0.9fr) minmax(118px, 1.28fr) minmax(90px, 1fr) minmax(70px, 0.75fr);
-  gap: var(--sp-2);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+  min-width: 0;
 }
 
 .hud-metric {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: var(--sp-2) 6px;
+  padding: 0.4rem 0.45rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
   min-width: 0;
+  overflow: hidden;
 }
 
 .hud-label {
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   color: var(--text-light);
   font-weight: 600;
+  line-height: 1.2;
 }
 
 .hud-val {
   font-family: var(--font-mono);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .studio-col .stimuli-grid,
@@ -1134,33 +1139,71 @@ th {
   margin-bottom: var(--sp-1);
 }
 
-/* ---------- Tabs ---------- */
-.tab-bar {
+/* ---------- Tabs & Consolidated Studio Nav Row ---------- */
+.studio-nav-row {
   display: flex;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-  gap: var(--sp-2);
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
   border-bottom: 1px solid var(--border);
   padding-bottom: var(--sp-2);
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.studio-nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+.studio-nav-actions .btn-sm {
+  padding: 0.28rem 0.5rem;
+  font-size: 0.78rem;
+  min-height: 36px;
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .tab-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-1);
+  gap: 0.22rem;
   flex: 1 1 auto;
-  min-height: 40px;
+  min-width: max-content;
+  min-height: 36px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
   color: var(--text-muted);
   border-radius: var(--radius-sm);
-  padding: 0.4rem 0.65rem;
-  font-size: 0.875rem;
+  padding: 0.28rem 0.36rem;
+  font-size: 0.77rem;
   font-weight: 600;
   cursor: pointer;
   text-align: center;
   white-space: nowrap;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.tab-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
 }
 
 .tab-btn:hover {
@@ -1172,12 +1215,43 @@ th {
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
+  font-weight: 700;
+}
+
+.tab-btn.is-done:not(.active) {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.tab-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.tab-check[hidden] {
+  display: none;
+}
+
+.tab-btn.active .tab-check {
+  background: #ffffff;
+  color: #059669;
 }
 
 /* ---------- Code, Console & Charts ---------- */
 .code-editor {
   width: 100%;
-  min-height: 320px;
+  min-height: 360px;
   background: var(--dark-bg);
   color: #e2e8f0;
   border: 1px solid #334155;
@@ -1197,9 +1271,37 @@ th {
   font-size: 0.8125rem;
   padding: var(--sp-3);
   border-radius: var(--radius-sm);
-  height: 170px;
+  height: 160px;
   overflow-y: auto;
   white-space: pre-wrap;
+}
+
+.chart-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.chart-readonly-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.scope-empty-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-alt);
+  color: var(--text-muted);
+  font-size: 0.84rem;
 }
 
 .chart-chips {
@@ -1212,8 +1314,8 @@ th {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  min-height: 40px;
-  padding: 0.375rem 0.75rem;
+  min-height: 38px;
+  padding: 0.35rem 0.75rem;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--surface-alt);
@@ -1258,75 +1360,119 @@ th {
   height: 260px;
 }
 
-/* ---------- Semantic Blockly Blocks ---------- */
-.block-card {
+/* ---------- Scratch-Style Blockly Workspace ---------- */
+.scratch-blockly-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.block-validation-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.scratch-blockly-host {
+  width: 100%;
+  height: 555px;
+  min-height: 500px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: var(--sp-3);
-  margin-bottom: var(--sp-2);
-  font-size: 0.9375rem;
-  border: 1px solid transparent;
+  overflow: hidden;
+  background: #f8fafc;
+  position: relative;
 }
 
-.block-loop {
-  background: #1e293b;
-  color: #ffffff;
-  border-color: #334155;
+.studio-panel-right.is-expanded .scratch-blockly-host {
+  height: calc(100vh - 205px);
+  min-height: 520px;
 }
 
-.block-sensor {
-  background: #e0f2fe;
-  color: #0c4a6e;
-  border-color: #7dd3fc;
+.scratch-blockly-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
-.block-logic {
-  background: #fef3c7;
-  color: #1e293b;
-  border-color: #d97706;
+.scratch-sim-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+  flex: 1 1 260px;
 }
 
-.block-actuator {
-  background: #d1fae5;
-  color: #064e3b;
-  border-color: #34d399;
+.scratch-blockly-host .blocklySvg {
+  background-color: #f8fafc;
 }
 
-.block-actuator-danger {
-  background: #b91c1c;
-  color: #ffffff;
-  border-color: #991b1b;
-}
-
-.block-lcd {
-  background: #f1f5f9;
-  color: #0f172a;
-  border-color: #94a3b8;
-}
-
-.block-var-pill {
-  display: inline-block;
-  padding: 0.12rem 0.5rem;
-  border-radius: var(--radius-sm);
+.scratch-blockly-host .blocklyToolboxDiv {
   background: #ffffff;
-  color: #0f172a;
-  border: 1px solid var(--border-strong);
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 0.875rem;
+  border-right: 1px solid var(--border);
+  padding: 6px 4px;
+  min-width: 82px;
 }
 
-.block-inline-input {
-  width: 72px;
+.scratch-blockly-host .blocklyTreeRow {
+  height: auto !important;
   min-height: 36px;
-  padding: 0.2rem 0.4rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid #94a3b8;
-  background: #ffffff;
-  color: #0f172a;
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 0.9375rem;
-  text-align: center;
+  line-height: 1.25 !important;
+  padding: 6px 8px !important;
+  margin-bottom: 4px;
+  border-radius: 6px;
+}
+
+.scratch-blockly-host .blocklyTreeLabel {
+  font-family: var(--font-sans);
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+}
+
+.scratch-blockly-host .blocklyDraggable > .blocklyText {
+  text-shadow: 0 1px 1px rgba(15, 23, 42, 0.22);
+}
+
+.scratch-blockly-host .blocklyEditableField > .blocklyText {
+  text-shadow: none !important;
+  fill: #0f172a !important;
+  font-family: var(--font-mono) !important;
+  font-weight: 700 !important;
+}
+
+.scratch-blockly-host .stem-field-action-btn > .blocklyText {
+  fill: #ffffff !important;
+  text-shadow: none !important;
+}
+
+.stem-block-error > .blocklyPath {
+  stroke: #dc2626 !important;
+  stroke-width: 3.5px !important;
+}
+
+.stem-block-active > .blocklyPath {
+  stroke: #fef08a !important;
+  stroke-width: 3px !important;
+  filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.85));
+}
+
+.blocklyWidgetDiv,
+.blocklyDropDownDiv,
+.blocklyTooltipDiv {
+  z-index: 1000 !important;
+}
+
+.blocklyWidgetDiv .blocklyHtmlInput {
+  font-family: var(--font-mono) !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
 }
 
 /* ---------- Interactive ESP32 Board Diagram ---------- */
@@ -1890,22 +2036,22 @@ details.action-menu > summary::-webkit-details-marker {
     box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.25);
     padding-bottom: var(--sp-6);
   }
-  .studio-right-header {
+  .studio-nav-row {
     flex-direction: column-reverse;
-    align-items: stretch !important;
-    gap: var(--sp-2) !important;
+    align-items: stretch;
+    gap: var(--sp-2);
   }
-  .studio-right-header .stepper-bar {
-    flex: 0 0 auto !important;
+  .studio-nav-row .tab-bar {
     width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
-  .studio-right-header > .row-wrap {
+  .studio-nav-actions {
     justify-content: flex-end;
+  }
+  .scratch-blockly-host {
+    height: 390px;
+    min-height: 360px;
   }
 }
 
@@ -1946,7 +2092,6 @@ details.action-menu > summary::-webkit-details-marker {
   .preset-chip,
   .topbar-admin-btn,
   .subnav-link,
-  .stepper-item,
   .board-pin {
     min-height: 44px;
   }

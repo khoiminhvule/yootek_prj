@@ -15,6 +15,12 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function numOr(val, fallback) {
+  if (val === undefined || val === null || val === "") return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 /**
  * 4-channel oscilloscope chart renderer for Scenario #11 telemetry & DO outputs.
  */
@@ -40,13 +46,17 @@ export class OscilloscopePanel {
 
   setThresholds(thresholds = {}) {
     this.thresholds = {
-      pmWarn: Number.isFinite(Number(thresholds.pmWarn)) ? Number(thresholds.pmWarn) : 100,
-      pmDanger: Number.isFinite(Number(thresholds.pmDanger)) ? Number(thresholds.pmDanger) : 150,
-      co2Warn: Number.isFinite(Number(thresholds.co2Warn)) ? Number(thresholds.co2Warn) : 1000,
-      co2Danger: Number.isFinite(Number(thresholds.co2Danger)) ? Number(thresholds.co2Danger) : 1500,
-      tempWarn: Number.isFinite(Number(thresholds.tempWarn)) ? Number(thresholds.tempWarn) : 32
+      pmWarn: numOr(thresholds.pm25Warn ?? thresholds.pmWarn, 100),
+      pmDanger: numOr(thresholds.pm25Danger ?? thresholds.pmDanger, 150),
+      co2Warn: numOr(thresholds.co2Warn, 1000),
+      co2Danger: numOr(thresholds.co2Danger, 1500),
+      tempWarn: numOr(thresholds.tempFan ?? thresholds.tempWarn, 32)
     };
     this.draw();
+  }
+
+  hasWaveformData() {
+    return this.points.length > 1;
   }
 
   clear() {
@@ -83,8 +93,8 @@ export class OscilloscopePanel {
 
   draw() {
     const th = this.thresholds;
-    const pmMax = Math.max(250, Math.ceil((th.pmDanger * 1.25) / 50) * 50);
-    const co2Max = Math.max(2200, Math.ceil((th.co2Danger * 1.25) / 200) * 200);
+    const pmMax = Math.max(250, Math.ceil((Math.max(th.pmWarn, th.pmDanger) * 1.25) / 50) * 50);
+    const co2Max = Math.max(2200, Math.ceil((Math.max(th.co2Warn, th.co2Danger) * 1.25) / 200) * 200);
 
     this.#drawChannel(this.canvases.ch1, {
       title: "Kênh 1: Bụi mịn PM2.5",
@@ -127,26 +137,13 @@ export class OscilloscopePanel {
       formatReadout: (latest) => `${Number(latest.temp ?? 0).toFixed(1)}°C · ${Math.round(latest.hum ?? 0)}%`
     });
 
-    this.#drawChannel(this.canvases.ch4, {
-      title: "Kênh 4: Quạt · Đèn · Còi · Công suất (W)",
-      unit: "Trạng thái / W",
-      minY: 0,
-      maxY: 6,
-      guides: [],
-      series: [
-        { key: "fan", color: "#38bdf8", width: 2.1, scale: 1.5, offset: 0.2, label: "Quạt" },
-        { key: "led", color: "#facc15", width: 1.9, scale: 1.2, offset: 2.0, label: "Đèn" },
-        { key: "buzzer", color: "#f87171", width: 1.9, scale: 1.1, offset: 3.5, label: "Còi" },
-        { key: "power", color: "#a78bfa", width: 1.7, label: "W" }
-      ],
-      formatReadout: (latest) => `${Number(latest.power ?? 0).toFixed(1)} W`
-    });
+    this.#drawChannel4(this.canvases.ch4);
   }
 
-  #drawChannel(canvas, cfg) {
-    if (!canvas) return;
+  #prepCanvas(canvas) {
+    if (!canvas) return null;
     const rect = canvas.getBoundingClientRect();
-    if (rect.width < 10 || rect.height < 10) return;
+    if (rect.width < 10 || rect.height < 10) return null;
 
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(rect.width);
@@ -159,21 +156,15 @@ export class OscilloscopePanel {
     }
 
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!ctx) return null;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
 
-    const padL = 44;
-    const padR = 12;
-    const padT = 28;
-    const padB = 24;
-    const plotW = Math.max(10, w - padL - padR);
-    const plotH = Math.max(10, h - padT - padB);
-
-    // Canvas background
+  #drawGridAndHeader(ctx, w, padL, padR, padT, plotW, plotH, title, readoutText, readoutColor) {
     ctx.fillStyle = "#090d16";
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, w, padT + plotH + 24);
 
-    // Plot area border & subtle horizontal/vertical grid
     ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
@@ -193,40 +184,6 @@ export class OscilloscopePanel {
     ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
     ctx.strokeRect(padL, padT, plotW, plotH);
 
-    const mapY = (val) => {
-      const norm = (val - cfg.minY) / Math.max(1e-6, cfg.maxY - cfg.minY);
-      const clamped = Math.max(0, Math.min(1, norm));
-      return padT + (1 - clamped) * plotH;
-    };
-
-    // Y-axis ticks (min, mid, max)
-    const midY = (cfg.minY + cfg.maxY) / 2;
-    const yTicks = [
-      { val: cfg.maxY, y: padT + 4 },
-      { val: midY, y: padT + plotH / 2 },
-      { val: cfg.minY, y: padT + plotH - 2 }
-    ];
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = '500 10px "JetBrains Mono", monospace';
-    ctx.textAlign = "right";
-    ctx.textBaseline = "middle";
-    for (const tick of yTicks) {
-      ctx.fillText(String(Math.round(tick.val)), padL - 5, tick.y);
-    }
-
-    // Y-axis unit rotated along left edge
-    if (cfg.unit) {
-      ctx.save();
-      ctx.translate(10, padT + plotH / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(cfg.unit, 0, 0);
-      ctx.restore();
-    }
-
     // X-axis time ticks along bottom
     const pts = this.points;
     const hasRun = pts.length > 1;
@@ -244,6 +201,81 @@ export class OscilloscopePanel {
     ctx.fillText(`${tMid.toFixed(1)}s`, padL + plotW / 2, padT + plotH + 6);
     ctx.textAlign = "right";
     ctx.fillText(`${tEnd.toFixed(1)}s`, padL + plotW, padT + plotH + 6);
+
+    // Title & top-right live readout
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = '600 12.5px "Be Vietnam Pro", sans-serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(title, 10, 15);
+
+    ctx.fillStyle = readoutText && readoutText !== "—" ? readoutColor : "#64748b";
+    ctx.font = '700 13px "JetBrains Mono", monospace';
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText(readoutText || "—", w - 10, 15);
+
+    return { tMin, tSpan };
+  }
+
+  #drawChannel(canvas, cfg) {
+    const prep = this.#prepCanvas(canvas);
+    if (!prep) return;
+    const { ctx, w, h } = prep;
+
+    const padL = 44;
+    const padR = 12;
+    const padT = 28;
+    const padB = 24;
+    const plotW = Math.max(10, w - padL - padR);
+    const plotH = Math.max(10, h - padT - padB);
+
+    const pts = this.points;
+    const readout = pts.length > 0 && cfg.formatReadout ? cfg.formatReadout(pts[pts.length - 1]) : "—";
+    const { tMin, tSpan } = this.#drawGridAndHeader(
+      ctx,
+      w,
+      padL,
+      padR,
+      padT,
+      plotW,
+      plotH,
+      cfg.title,
+      readout,
+      cfg.series[0].color
+    );
+
+    const mapY = (val) => {
+      const norm = (val - cfg.minY) / Math.max(1e-6, cfg.maxY - cfg.minY);
+      const clamped = Math.max(0, Math.min(1, norm));
+      return padT + (1 - clamped) * plotH;
+    };
+
+    const midY = (cfg.minY + cfg.maxY) / 2;
+    const yTicks = [
+      { val: cfg.maxY, y: padT + 4 },
+      { val: midY, y: padT + plotH / 2 },
+      { val: cfg.minY, y: padT + plotH - 2 }
+    ];
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = '500 10px "JetBrains Mono", monospace';
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (const tick of yTicks) {
+      ctx.fillText(String(Math.round(tick.val)), padL - 5, tick.y);
+    }
+
+    if (cfg.unit) {
+      ctx.save();
+      ctx.translate(10, padT + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(cfg.unit, 0, 0);
+      ctx.restore();
+    }
 
     // Threshold guides with solid tinted pill labels
     const placedPills = [];
@@ -291,7 +323,7 @@ export class OscilloscopePanel {
       ctx.restore();
     }
 
-    // Series traces (clipped inside plot bounds)
+    // Series traces
     if (pts.length > 1) {
       ctx.save();
       ctx.beginPath();
@@ -313,65 +345,191 @@ export class OscilloscopePanel {
         ctx.stroke();
       }
       ctx.restore();
-    } else {
-      ctx.fillStyle = "#64748b";
-      ctx.font = '500 11px "Be Vietnam Pro", sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Nhấn Chạy để ghi dạng sóng theo thời gian thực", padL + plotW / 2, padT + plotH / 2);
     }
 
-    // Multi-series legend chips inside top-left of plot area (Ch3, Ch4)
+    // Legend chips (Ch3)
     const legendItems = cfg.series.filter((s) => s.label);
     if (legendItems.length > 1) {
-      let lx = padL + 6;
-      const ly = padT + 5;
+      this.#drawLegend(ctx, legendItems, padL, padT, plotW);
+    }
+  }
+
+  /**
+   * Channel 4: Dual-axis chart separating crisp 0/1 step square waves (left axis: Quạt, Đèn, Còi)
+   * from Power W on an independent right Y-axis.
+   */
+  #drawChannel4(canvas) {
+    const prep = this.#prepCanvas(canvas);
+    if (!prep) return;
+    const { ctx, w, h } = prep;
+
+    const padL = 48;
+    const padR = 42;
+    const padT = 28;
+    const padB = 24;
+    const plotW = Math.max(10, w - padL - padR);
+    const plotH = Math.max(10, h - padT - padB);
+
+    const pts = this.points;
+    const latest = pts.length > 0 ? pts[pts.length - 1] : null;
+    const readout = latest
+      ? `${latest.fan > 0.5 ? "1" : "0"}/${latest.led > 0.5 ? "1" : "0"}/${latest.buzzer > 0.5 ? "1" : "0"} · ${Number(latest.power ?? 0).toFixed(1)}W`
+      : "—";
+
+    const { tMin, tSpan } = this.#drawGridAndHeader(
+      ctx,
+      w,
+      padL,
+      padR,
+      padT,
+      plotW,
+      plotH,
+      "Kênh 4: Trạng thái 0/1 (Trái) & Công suất W (Phải)",
+      readout,
+      "#a78bfa"
+    );
+
+    const digitalLanes = [
+      { key: "fan", label: "Quạt", color: "#38bdf8", topFrac: 0.06, botFrac: 0.3 },
+      { key: "led", label: "Đèn", color: "#facc15", topFrac: 0.37, botFrac: 0.61 },
+      { key: "buzzer", label: "Còi", color: "#f87171", topFrac: 0.68, botFrac: 0.92 }
+    ];
+
+    // Left Y-axis lane guides & labels (0/1 step rails)
+    ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+    for (const lane of digitalLanes) {
+      const y1 = padT + lane.topFrac * plotH;
+      const y0 = padT + lane.botFrac * plotH;
+      const yMid = (y1 + y0) / 2;
+
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx.setLineDash([2, 3]);
+      ctx.beginPath();
+      ctx.moveTo(padL, y0);
+      ctx.lineTo(padL + plotW, y0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = lane.color;
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lane.label, padL - 12, yMid);
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = '500 8px "JetBrains Mono", monospace';
+      ctx.fillText("1", padL - 4, y1 + 2);
+      ctx.fillText("0", padL - 4, y0);
       ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
-      for (const s of legendItems) {
-        const tw = ctx.measureText(s.label).width;
-        const bw = tw + 18;
-        if (lx + bw > padL + plotW - 10) break;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
-        ctx.lineWidth = 1;
-        drawRoundedRect(ctx, lx, ly, bw, 15, 4);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        ctx.arc(lx + 7, ly + 7.5, 3, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = "#e2e8f0";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(s.label, lx + 13, ly + 8);
-        lx += bw + 4;
-      }
     }
 
-    // Header label (12.5px) + top-right live readout (13px bold)
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = '600 12.5px "Be Vietnam Pro", sans-serif';
+    // Independent right Y-axis for Power (W)
+    const peakPower = pts.reduce((acc, p) => Math.max(acc, Number(p.power || 0)), 0);
+    const maxW = Math.max(6, Math.ceil(peakPower / 2) * 2);
+    const midW = maxW / 2;
+    const mapPowerY = (val) => {
+      const norm = Math.max(0, Math.min(1, Number(val || 0) / maxW));
+      return padT + (1 - norm) * plotH;
+    };
+
+    ctx.fillStyle = "#c4b5fd";
+    ctx.font = '600 9.5px "JetBrains Mono", monospace';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.fillText(cfg.title, 10, 15);
+    ctx.fillText(`${maxW}W`, padL + plotW + 5, padT + 4);
+    ctx.fillText(`${midW}W`, padL + plotW + 5, padT + plotH / 2);
+    ctx.fillText("0W", padL + plotW + 5, padT + plotH - 2);
 
-    if (pts.length > 0) {
-      const latest = pts[pts.length - 1];
-      const valText = cfg.formatReadout ? cfg.formatReadout(latest) : "";
-      ctx.fillStyle = cfg.series[0].color;
-      ctx.font = '700 13px "JetBrains Mono", monospace';
-      ctx.textAlign = "right";
+    ctx.save();
+    ctx.translate(w - 8, padT + plotH / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = "#a78bfa";
+    ctx.font = '600 9px "Be Vietnam Pro", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Công suất (W)", 0, 0);
+    ctx.restore();
+
+    if (pts.length > 1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padL, padT, plotW, plotH);
+      ctx.clip();
+
+      // Step square waves for Quạt, Đèn, Còi on left axis
+      for (const lane of digitalLanes) {
+        const yHigh = padT + lane.topFrac * plotH;
+        const yLow = padT + lane.botFrac * plotH;
+        ctx.strokeStyle = lane.color;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = "miter";
+        ctx.beginPath();
+        let prevY = Number(pts[0][lane.key] ?? 0) > 0.5 ? yHigh : yLow;
+        const x0 = padL + ((pts[0].t - tMin) / tSpan) * plotW;
+        ctx.moveTo(x0, prevY);
+        for (let i = 1; i < pts.length; i++) {
+          const x = padL + ((pts[i].t - tMin) / tSpan) * plotW;
+          const y = Number(pts[i][lane.key] ?? 0) > 0.5 ? yHigh : yLow;
+          ctx.lineTo(x, prevY);
+          if (y !== prevY) ctx.lineTo(x, y);
+          prevY = y;
+        }
+        ctx.stroke();
+      }
+
+      // Smooth right-axis trace for Power (W)
+      ctx.strokeStyle = "#a78bfa";
+      ctx.lineWidth = 1.9;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i++) {
+        const x = padL + ((pts[i].t - tMin) / tSpan) * plotW;
+        const y = mapPowerY(pts[i].power);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    this.#drawLegend(
+      ctx,
+      [
+        { label: "Quạt", color: "#38bdf8" },
+        { label: "Đèn", color: "#facc15" },
+        { label: "Còi", color: "#f87171" },
+        { label: "W (phải)", color: "#a78bfa" }
+      ],
+      padL,
+      padT,
+      plotW
+    );
+  }
+
+  #drawLegend(ctx, legendItems, padL, padT, plotW) {
+    let lx = padL + 6;
+    const ly = padT + 5;
+    ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+    for (const s of legendItems) {
+      const tw = ctx.measureText(s.label).width;
+      const bw = tw + 18;
+      if (lx + bw > padL + plotW - 10) break;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.lineWidth = 1;
+      drawRoundedRect(ctx, lx, ly, bw, 15, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(lx + 7, ly + 7.5, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillText(valText, w - 10, 15);
-    } else {
-      ctx.fillStyle = "#64748b";
-      ctx.font = '700 13px "JetBrains Mono", monospace';
-      ctx.textAlign = "right";
-      ctx.textBaseline = "middle";
-      ctx.fillText("—", w - 10, 15);
+      ctx.fillText(s.label, lx + 13, ly + 8);
+      lx += bw + 4;
     }
   }
 }
