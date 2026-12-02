@@ -323,16 +323,6 @@ Open **`http://localhost:3001/dioramas`** or **`http://localhost:3001/simulation
 
 ---
 
-## 🗺️ Current Limitations & Future Roadmap
 
-### Current Limitations
-- **Monolithic Frontend Bundle**: `Three.js` and `Blockly` are currently bundled into one entry chunk (`dist/assets/index-*.js` ~`1.68 MB`), which increases initial parse/paint time on uncached visits (e.g., `/dioramas` cold load `~2.86 s`).
-- **External Font Stylesheet Blocking**: `index.html` loads Google Fonts synchronously in `<head>`, which can stall initial `load` / selector readiness (`~8.77 s` observed on `/learning-topics` under cold connection conditions) on offline or restricted school networks.
-- **Single Seeded Curriculum Scenario**: Currently includes one complete end-to-end STEM unit (*Scenario #11 — Environmental Monitoring Station*) and executes an educational subset of Python inside the browser Web Worker rather than full CPython.
-
-### Future Roadmap
-- [ ] **Route-Level Code Splitting**: Dynamically import `Three.js` and `Blockly` only on `/dioramas/:id/view` and `/simulation` to cut cold JS payload by `>65%`.
-- [ ] **Self-Hosted Fonts & Offline PWA Assets**: Bundle `Be Vietnam Pro` and `JetBrains Mono` locally inside `src/assets/fonts/` for zero external network blocking in school computer labs.
-- [ ] **Multi-Scenario STEM Curriculum Pack**: Expand templates & virtual environments to cover Smart Greenhouse Irrigation (`PUMP`, `MIST`), Solar Microgrid (`SOLAR`), and Classroom Lighting (`LIGHT`).
 - [ ] **Physical ESP32 WebSerial & MicroPython Flashing**: Allow students to flash generated code directly from the Coding Studio onto real USB-connected ESP32 boards.
 - [ ] **Instructor Analytics Dashboard**: Aggregate live classroom progress, submission scores, and common debugging pitfalls across active lab sessions.
