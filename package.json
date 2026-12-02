@@ -23,6 +23,7 @@
     "test:phase45": "vitest run server/tests/phase45.mqtt.test.js",
     "test:phase6": "vitest run server/tests/phase6.sim.test.js",
     "test:e2e": "node server/tests/phase6.e2e.mjs",
+    "test:bench": "node server/tests/benchmark.realworld.mjs",
     "test": "vitest run --no-file-parallelism"
   },
   "prisma": {

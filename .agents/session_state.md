@@ -1,7 +1,7 @@
 # Trạng Thái Phiên Làm Việc
 
-- **Cập nhật lần cuối**: 2026-12-01 21:45 (+07:00)
-- **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Gộp điều hướng 4 tab & Scratch Blockly (`zelos`) cho `/simulation`** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js + Blockly `13.5.0` (`zelos`) + Kiểm thử hồi quy, E2E & Browser Desktop/Mobile.
+- **Cập nhật lần cuối**: 2026-12-02 13:29 (+07:00)
+- **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Scratch Blockly (`zelos`) + Bộ dữ liệu giả lập thực tế & Benchmark hiệu năng (`test:bench`)** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js + Blockly `13.5.0` + Kiểm thử hồi quy, E2E & Đo tải 30 học sinh.
 
 ## Các quyết định đã chốt
 1. **Phạm vi kịch bản duy nhất**: **Kịch bản #11 (`c2-tram-quan-trac-moi-truong` — Trạm quan trắc môi trường)**, THCS *KHTN 6–9; Giáo dục địa phương*, gồm **8 thiết bị** (`DUST_PM25` `AI1`, `CO2_SENSOR` `AI2`, `TEMP_HUMIDITY` `AI3`/`ONEWIRE GPIO4`, `BUTTON` `DI1`, `LCD_1602` `I2C 0x27`, `FAN` `DO1`, `LED` `DO2`, `BUZZER` `DO3`).
@@ -33,17 +33,21 @@
 - **Web 2 — Xưởng Lập trình & Mô phỏng 3D (`/simulation`)**: [`frameLayout.js`](../src/sim/frameLayout.js), [`pythonEngine.js`](../src/sim/pythonEngine.js), [`simWorker.js`](../src/sim/simWorker.js), [`simClient.js`](../src/sim/simClient.js), [`oscilloscope.js`](../src/simulation/oscilloscope.js), [`blocklyEditor.js`](../src/simulation/blocklyEditor.js), [`studioView.js`](../src/simulation/studioView.js).
 
 ## Tổ chức thư mục dự án
-- **Mã nguồn & cấu hình chạy dự án ở thư mục gốc**: `src/`, `server/`, `package.json`, `vite.config.js`, `vitest.config.js`, `index.html`, `.env`, `dist/`, `.vscode/`.
+- **Mã nguồn & cấu hình chạy dự án ở thư mục gốc**: `src/`, `server/`, `package.json`, `vite.config.js`, `vitest.config.js`, `index.html`, `.env`, `.env.example`, `.gitignore`, `README.md`, `dist/`, `.vscode/`.
 - **Tài liệu tách riêng vào `docs/`**:
+  - [`docs/images/`](../docs/images/README.md): Thư mục quy chuẩn cho ảnh minh hoạ trong `README.md`.
   - [`docs/research/`](../docs/research/README.md): Đã xoá dữ liệu tham chiếu bên thứ ba và bảng giá để bảo mật thông tin khách hàng.
   - [`docs/plans/`](../docs/plans/implementation_plan.md): Chứa `backend_architecture_spec.md`, `implementation_plan.md`, `bug_audit_and_fix_plan.md`.
   - [`docs/rules/`](../docs/rules/README.md): Bản sao đồng bộ dễ đọc của `rule.md` và `session_state.md` (bản chính để Antigravity tự nạp đặt tại `.agents/rules/rule.md` và `.agents/session_state.md`).
 - **Dọn dẹp dữ liệu thừa**: Đã xóa file SQLite cũ theo xác nhận; `server/tests/phase3.api.test.js` tự dọn `server/data/tmp_test/` sau khi chạy test; giữ nguyên cụm PostgreSQL bền vững tại `server/data/pgdata/` và `server/uploads/`.
+- **Bộ dữ liệu giả lập & đo kiểm hiệu năng thực tế**: [`realworld_dummy_data.json`](../server/tests/fixtures/realworld_dummy_data.json) (giả thuyết `H1`–`H9`, chuỗi 24 mốc quan trắc trường học THCS, tải 30 học sinh & 15 luồng SSE) và script [`benchmark.realworld.mjs`](../server/tests/benchmark.realworld.mjs) (`npm run test:bench`).
+- **Tài liệu GitHub `README.md`**: Đã biên soạn hoàn chỉnh tại [`README.md`](../README.md) (header Badges, Mục lục, Tổng quan & Checklist tính năng, Thư viện ảnh placeholder `./docs/images/*`, Kiến trúc & Tech Stack, Bảng QA/Benchmark, Hướng dẫn cài đặt không cần Docker, Hạn chế & Roadmap).
 
 ## Kết quả kiểm thử đã xác nhận
 - `npm run build`: thành công (0 lỗi).
 - `npm test`: `5/5` file test, `18/18` test case đạt (`phase1`–`phase6`).
 - `npm run test:e2e`: toàn bộ kiểm tra E2E Web 1 + Web 2 + restart máy chủ đạt (`ALL PHASE 6 E2E CHECKS PASSED!`).
+- `npm run test:bench`: đạt toàn bộ giả thuyết `H1`–`H9` + `24/24` mẫu trường học + `0` lỗi tải API 30 học sinh (`GET` p95 `<= 127.21ms`, `POST /stimuli` p95 `60.42ms`, SSE `15/15` trong `<= 70.89ms`, 60s Web Worker burst `734.5ms`).
 - Rà soát bảo mật trên `src/`, `dist/`, `server/`, `docs/`, `.agents/`: không còn tên khách hàng, tên miền cũ, giá linh kiện, thông tin nhà cung cấp hay đường dẫn xuất CSV trên giao diện/API/tài liệu.
 
 ## Hướng dẫn khởi chạy ứng dụng

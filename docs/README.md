@@ -4,6 +4,7 @@ Non-runtime reference material, design plans, and workspace rules are separated 
 
 ## Subfolders
 
+- **[`images/`](./images/)** — Placeholder directory for [`README.md`](../README.md) screenshots ([`images/README.md`](./images/README.md)).
 - **[`research/`](./research/)** — Research directory notice ([`research/README.md`](./research/README.md); third-party reference captures and pricing spreadsheets removed for customer information security).
 - **[`plans/`](./plans/)** — Architecture specs, implementation roadmap, and bug-audit plans:
   - [`plans/backend_architecture_spec.md`](./plans/backend_architecture_spec.md)

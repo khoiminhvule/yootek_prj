@@ -1,0 +1,441 @@
+{
+  "metadata": {
+    "datasetName": "Tram Quan Trac STEM — Kịch bản #11 Real-World Verification & Load Dataset",
+    "version": "1.0.0",
+    "scenarioSlug": "c2-tram-quan-trac-moi-truong",
+    "targetAudience": "THCS (Lớp 6–9 · KHTN & Tin học)",
+    "classroomProfile": {
+      "concurrentStudents": 30,
+      "sseSubscribers": 15,
+      "sampleStations": 3
+    },
+    "note": "Dữ liệu giả lập sạch (không chứa giá linh kiện, tên thương hiệu hay thông tin khách hàng) phục vụ kiểm chứng giả thuyết điều khiển và đo hiệu năng thực tế của website."
+  },
+  "performanceBudgets": {
+    "apiP95Ms": 250,
+    "stimuliP95Ms": 400,
+    "sseDeliveryMs": 1500,
+    "pageLoadMs": 3000,
+    "simulationInteractiveMs": 4000,
+    "sim60sBurstMs": 5000,
+    "maxErrorRatePct": 0
+  },
+  "hypotheses": {
+    "H1_clean_baseline": {
+      "description": "Không khí sạch sáng sớm: Quạt, Đèn và Còi đều tắt, LCD giữ nguyên lời chào.",
+      "input": { "pm25": 28.5, "co2": 495, "temp": 26.4, "humidity": 61 },
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    "H2_crowded_co2_warn": {
+      "description": "Phòng học đóng kín cửa giờ ra chơi (CO₂ > 1000 ppm): Quạt và Đèn cảnh báo bật, Còi vẫn tắt.",
+      "input": { "pm25": 42.0, "co2": 1280, "temp": 27.5, "humidity": 67 },
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    "H3_chalk_pm25_warn": {
+      "description": "Bụi phấn / quét lớp (PM2.5 > 100 µg/m³): Quạt lọc và Đèn cảnh báo bật, Còi vẫn tắt.",
+      "input": { "pm25": 132.5, "co2": 640, "temp": 28.2, "humidity": 63 },
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    "H4_midday_heat_warn": {
+      "description": "Nhiệt độ phòng tăng cao buổi trưa (T > 32 °C) dù không khí sạch: Quạt thông gió và Đèn bật để hạ nhiệt.",
+      "input": { "pm25": 34.0, "co2": 560, "temp": 34.5, "humidity": 58 },
+      "expected": { "aqiLabel": "Tốt", "fan": true, "led": true, "buzzer": false }
+    },
+    "H5_severe_pollution_danger": {
+      "description": "Ô nhiễm nghiêm trọng trong phòng thí nghiệm (PM2.5 > 150 hoặc CO₂ > 1500): Quạt, Đèn và Còi đồng loạt bật.",
+      "input": { "pm25": 192.0, "co2": 1760, "temp": 33.2, "humidity": 70 },
+      "expected": { "aqiLabel": "Nguy hại", "fan": true, "led": true, "buzzer": true }
+    },
+    "H6_boundary_edges": {
+      "description": "Kiểm chứng toán tử so sánh nghiêm ngặt (>): đúng tại ngưỡng không kích hoạt, vượt 0.5 đơn vị sẽ kích hoạt.",
+      "cases": [
+        {
+          "name": "exact_warn_boundary",
+          "input": { "pm25": 100, "co2": 1000, "temp": 32, "humidity": 60 },
+          "expected": { "fan": false, "led": false, "buzzer": false }
+        },
+        {
+          "name": "above_warn_boundary",
+          "input": { "pm25": 100.5, "co2": 1000, "temp": 32, "humidity": 60 },
+          "expected": { "fan": true, "led": true, "buzzer": false }
+        },
+        {
+          "name": "exact_danger_boundary",
+          "input": { "pm25": 150, "co2": 1500, "temp": 30, "humidity": 60 },
+          "expected": { "fan": true, "led": true, "buzzer": false }
+        },
+        {
+          "name": "above_danger_boundary",
+          "input": { "pm25": 150.5, "co2": 1500, "temp": 30, "humidity": 60 },
+          "expected": { "fan": true, "led": true, "buzzer": true }
+        }
+      ]
+    },
+    "H7_auto_60s_recovery": {
+      "description": "Kịch bản biến thiên tự động 60 giây: tăng ô nhiễm đạt đỉnh rồi hồi phục sạch giúp chấm đạt 100/100 (4/4 tiêu chí).",
+      "expected": {
+        "passed": true,
+        "score": 100,
+        "minFrames": 3500,
+        "finalFan": false,
+        "finalLed": false,
+        "finalBuzzer": false
+      }
+    },
+    "H8_custom_thresholds_and_validation": {
+      "description": "Ngưỡng tùy chỉnh từ Scratch block sinh mã Python chạy chính xác; chặn cấu hình lỗi Nguy hại <= Cảnh báo.",
+      "customBlocks": {
+        "durationS": 2,
+        "stepS": 0.2,
+        "pmWarn": 75,
+        "pmDanger": 120,
+        "co2Warn": 850,
+        "co2Danger": 1300,
+        "tempWarn": 30
+      },
+      "lcdGreeting": "Lop 8A1 STEM",
+      "warnInput": { "pm25": 82, "co2": 600, "temp": 27, "humidity": 60 },
+      "dangerInput": { "pm25": 125, "co2": 600, "temp": 27, "humidity": 60 },
+      "invalidPairs": [
+        { "pm25Warn": 120, "pm25Danger": 100, "co2Warn": 1000, "co2Danger": 1500, "expectedField": "pm25Danger" },
+        { "pm25Warn": 100, "pm25Danger": 150, "co2Warn": 1500, "co2Danger": 1500, "expectedField": "co2Danger" }
+      ]
+    },
+    "H9_out_of_range_noise": {
+      "description": "Dữ liệu nhiễu / ngoài thang đo cảm biến gửi lên API phải bị từ chối với HTTP 400 (Validation Error).",
+      "invalidPayloads": [
+        { "pm25": -5 },
+        { "pm25": 620 },
+        { "co2": 200 },
+        { "co2": 6500 },
+        { "temp": 70 },
+        { "humidity": 5 }
+      ]
+    }
+  },
+  "classroomTelemetryDay": [
+    {
+      "time": "07:00",
+      "room": "Phòng học 8A1",
+      "occupancy": 2,
+      "pm25": 24.0,
+      "co2": 440,
+      "temp": 25.0,
+      "humidity": 66,
+      "eventNote": "Mở cửa lớp đầu giờ sáng",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "07:30",
+      "room": "Phòng học 8A1",
+      "occupancy": 38,
+      "pm25": 35.0,
+      "co2": 690,
+      "temp": 26.2,
+      "humidity": 65,
+      "eventNote": "Tiết 1 bắt đầu, học sinh vào đủ",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "08:00",
+      "room": "Phòng học 8A1",
+      "occupancy": 40,
+      "pm25": 48.0,
+      "co2": 880,
+      "temp": 27.1,
+      "humidity": 66,
+      "eventNote": "Cuối tiết 1, đóng bớt cửa sổ tránh nắng",
+      "expected": { "aqiLabel": "Trung bình", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "08:30",
+      "room": "Phòng học 8A1",
+      "occupancy": 40,
+      "pm25": 112.0,
+      "co2": 940,
+      "temp": 27.5,
+      "humidity": 65,
+      "eventNote": "Lau bảng phấn nhiều cuối giờ",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "09:00",
+      "room": "Phòng học 8A1",
+      "occupancy": 39,
+      "pm25": 68.0,
+      "co2": 1180,
+      "temp": 28.0,
+      "humidity": 67,
+      "eventNote": "Tiết 2 đóng kín cửa bật điều hòa",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "09:30",
+      "room": "Phòng học 8A1",
+      "occupancy": 5,
+      "pm25": 38.0,
+      "co2": 580,
+      "temp": 26.8,
+      "humidity": 63,
+      "eventNote": "Ra chơi 20 phút, mở thông cửa hai bên",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "10:00",
+      "room": "Phòng học 8A1",
+      "occupancy": 40,
+      "pm25": 54.0,
+      "co2": 1060,
+      "temp": 28.4,
+      "humidity": 64,
+      "eventNote": "Thảo luận nhóm tiết 3",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "10:30",
+      "room": "Phòng học 8A1",
+      "occupancy": 40,
+      "pm25": 62.0,
+      "co2": 1540,
+      "temp": 29.5,
+      "humidity": 68,
+      "eventNote": "Phòng kín CO₂ vượt mức nguy hại",
+      "expected": { "aqiLabel": "Nguy hại", "fan": true, "led": true, "buzzer": true }
+    },
+    {
+      "time": "11:00",
+      "room": "Phòng học 8A1",
+      "occupancy": 40,
+      "pm25": 46.0,
+      "co2": 820,
+      "temp": 33.2,
+      "humidity": 59,
+      "eventNote": "Mở cửa đón gió, nhưng trời nắng trưa nóng",
+      "expected": { "aqiLabel": "Trung bình", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "11:30",
+      "room": "Phòng học 8A1",
+      "occupancy": 0,
+      "pm25": 31.0,
+      "co2": 490,
+      "temp": 30.8,
+      "humidity": 58,
+      "eventNote": "Tan học buổi sáng",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "13:30",
+      "room": "Phòng thí nghiệm KHTN",
+      "occupancy": 32,
+      "pm25": 42.0,
+      "co2": 620,
+      "temp": 29.0,
+      "humidity": 62,
+      "eventNote": "Chuẩn bị thực hành chiều",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "13:50",
+      "room": "Phòng thí nghiệm KHTN",
+      "occupancy": 32,
+      "pm25": 118.0,
+      "co2": 790,
+      "temp": 30.1,
+      "humidity": 63,
+      "eventNote": "Đốt đèn cồn thực hành tạo bụi mịn nhẹ",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "14:10",
+      "room": "Phòng thí nghiệm KHTN",
+      "occupancy": 34,
+      "pm25": 182.0,
+      "co2": 1340,
+      "temp": 31.4,
+      "humidity": 64,
+      "eventNote": "Khói thí nghiệm dày đặc -> bật còi báo động",
+      "expected": { "aqiLabel": "Nguy hại", "fan": true, "led": true, "buzzer": true }
+    },
+    {
+      "time": "14:30",
+      "room": "Phòng thí nghiệm KHTN",
+      "occupancy": 34,
+      "pm25": 124.0,
+      "co2": 980,
+      "temp": 30.2,
+      "humidity": 62,
+      "eventNote": "Quạt hút giúp giảm PM2.5 về vùng cảnh báo",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "14:50",
+      "room": "Phòng thí nghiệm KHTN",
+      "occupancy": 30,
+      "pm25": 66.0,
+      "co2": 710,
+      "temp": 28.8,
+      "humidity": 60,
+      "eventNote": "Không khí hồi phục dưới ngưỡng cảnh báo",
+      "expected": { "aqiLabel": "Trung bình", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "15:10",
+      "room": "Sân trường",
+      "occupancy": 120,
+      "pm25": 44.0,
+      "co2": 450,
+      "temp": 34.0,
+      "humidity": 52,
+      "eventNote": "Giờ thể dục ngoài trời nắng nóng",
+      "expected": { "aqiLabel": "Tốt", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "15:25",
+      "room": "Sân trường",
+      "occupancy": 120,
+      "pm25": 108.0,
+      "co2": 470,
+      "temp": 33.4,
+      "humidity": 54,
+      "eventNote": "Gió cuốn bụi đất trên sân",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "15:40",
+      "room": "Sân trường",
+      "occupancy": 45,
+      "pm25": 164.0,
+      "co2": 485,
+      "temp": 31.2,
+      "humidity": 56,
+      "eventNote": "Xe công trình chạy sát cổng trường gây bụi lớn",
+      "expected": { "aqiLabel": "Nguy hại", "fan": true, "led": true, "buzzer": true }
+    },
+    {
+      "time": "15:55",
+      "room": "Sân trường",
+      "occupancy": 25,
+      "pm25": 88.0,
+      "co2": 460,
+      "temp": 30.0,
+      "humidity": 59,
+      "eventNote": "Bụi lắng xuống sau tưới nước sân",
+      "expected": { "aqiLabel": "Trung bình", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "16:10",
+      "room": "Phòng học 8A1",
+      "occupancy": 18,
+      "pm25": 135.0,
+      "co2": 690,
+      "temp": 29.0,
+      "humidity": 61,
+      "eventNote": "Trực nhật quét lớp cuối buổi chiều",
+      "expected": { "aqiLabel": "Kém", "fan": true, "led": true, "buzzer": false }
+    },
+    {
+      "time": "16:20",
+      "room": "Phòng học 8A1",
+      "occupancy": 12,
+      "pm25": 76.0,
+      "co2": 580,
+      "temp": 28.4,
+      "humidity": 62,
+      "eventNote": "Bụi giảm sau khi lau sàn ẩm",
+      "expected": { "aqiLabel": "Trung bình", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "16:30",
+      "room": "Phòng học 8A1",
+      "occupancy": 2,
+      "pm25": 33.0,
+      "co2": 470,
+      "temp": 27.6,
+      "humidity": 64,
+      "eventNote": "Đóng lớp cuối ngày, môi trường sạch ổn định",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "16:40",
+      "room": "Phòng thí nghiệm KHTN",
+      "occupancy": 0,
+      "pm25": 29.0,
+      "co2": 445,
+      "temp": 26.8,
+      "humidity": 63,
+      "eventNote": "Kiểm tra an toàn phòng thí nghiệm cuối ngày",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    },
+    {
+      "time": "16:50",
+      "room": "Sân trường",
+      "occupancy": 0,
+      "pm25": 26.5,
+      "co2": 430,
+      "temp": 26.5,
+      "humidity": 65,
+      "eventNote": "Sân trường yên tĩnh cuối giờ",
+      "expected": { "aqiLabel": "Tốt", "fan": false, "led": false, "buzzer": false }
+    }
+  ],
+  "loadTestProfile": {
+    "concurrentStudents": 30,
+    "sseSubscribers": 15,
+    "virtualStations": [
+      {
+        "name": "Trạm Lớp 8A1 - Bench",
+        "lcdGreeting": "Lop 8A1 QuanTrac",
+        "initialStimuli": { "pm25": 38.5, "co2": 520, "temp": 27.2, "humidity": 62 }
+      },
+      {
+        "name": "Trạm Phòng Lab - Bench",
+        "lcdGreeting": "Phong Lab KHTN",
+        "initialStimuli": { "pm25": 115.0, "co2": 890, "temp": 29.5, "humidity": 64 }
+      },
+      {
+        "name": "Trạm Sân Trường - Bench",
+        "lcdGreeting": "San Truong STEM",
+        "initialStimuli": { "pm25": 168.0, "co2": 1560, "temp": 33.0, "humidity": 58 }
+      }
+    ],
+    "studentRuns": [
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 75 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 50 },
+      { "source": "LIVE", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 75 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 25 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "LIVE", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 75 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 50 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "LIVE", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 75 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 50 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "LIVE", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": true, "score": 100 },
+      { "source": "SIMULATION", "passed": false, "score": 75 }
+    ],
+    "browserRoutes": [
+      "/dioramas",
+      "/learning-topics",
+      "/diorama-templates",
+      "/simulation"
+    ]
+  }
+}
