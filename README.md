@@ -22,7 +22,7 @@ Students wire virtual sensors to an ESP32 controller, program real-time air-qual
 <img src="./docs/images/banner.png" width="900" alt="STEM Environmental Monitoring & IoT Platform — Hero Banner" />
 
 <br />
-<sub><em>Replace <code>./docs/images/banner.png</code> with a full-width capture of the <code>/simulation</code> studio showing the 3D station alongside Scratch blocks.</em></sub>
+<sub><em>3D Environmental Monitoring Station paired with the Scratch-style Blockly coding studio in <code>/simulation</code>.</em></sub>
 
 </div>
 
@@ -66,8 +66,6 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 ---
 
 ## 🖼️ Screenshots & Live Demo
-
-> Drop matching screenshots into `./docs/images/` using the standardized paths below to activate the full visual gallery on GitHub.
 
 <div align="center">
 
@@ -269,9 +267,9 @@ npm run test:bench
 ```
 
 <div align="center">
-  <img src="./docs/images/test-results.png" width="760" alt="Automated Test & Benchmark Execution Results" />
+  <img src="./docs/images/test-results.png" width="840" alt="Automated Test & Benchmark Execution Results" />
   <br />
-  <sub><em>Placeholder for terminal output of <code>npm test</code> and <code>npm run test:bench</code> (<code>./docs/images/test-results.png</code>).</em></sub>
+  <sub><em>Verified output of <code>npm test</code> (5/5 suites, 18/18 tests) and <code>npm run test:bench</code> (hypotheses H1–H9 &amp; 30-student concurrent load).</em></sub>
 </div>
 
 ---

@@ -1,6 +1,6 @@
 # Trạng Thái Phiên Làm Việc
 
-- **Cập nhật lần cuối**: 2026-12-02 13:29 (+07:00)
+- **Cập nhật lần cuối**: 2026-12-02 13:43 (+07:00)
 - **Giai đoạn hiện tại**: **Hoàn tất Phase 1–6 + Scratch Blockly (`zelos`) + Bộ dữ liệu giả lập thực tế & Benchmark hiệu năng (`test:bench`)** — Backend PostgreSQL/Prisma/MQTT/Virtual ESP32 + Frontend SPA Vite/Three.js + Blockly `13.5.0` + Kiểm thử hồi quy, E2E & Đo tải 30 học sinh.
 
 ## Các quyết định đã chốt
