@@ -308,7 +308,7 @@ while get_time() < 60:
     if pm25 > 100 or co2 > 1000 or t > 32:
         quat(True)           # DO1: Quạt lọc không khí
         den_canh_bao(True)   # DO2: Đèn cảnh báo AQI
-    else:
+    elif pm25 < 80 and co2 < 850 and t < 30:
         quat(False)
         den_canh_bao(False)
 
@@ -371,6 +371,10 @@ export function blocksToPython(blockCfg = {}, { lcdGreeting = "Tram Quan Trac", 
   const dangerElse = "        coi(False)";
   const line1Expr = cfg.lcdShowGreeting !== false ? "greeting[:16]" : `f"T:{t:.1f}C H:{int(h)}%"`;
 
+  const warnStopPm = Math.max(0, pmWarn - 20);
+  const warnStopCo2 = Math.max(400, co2Warn - 150);
+  const warnStopTemp = Math.max(0, tempWarn - 2);
+
   return `# Sinh tự động từ Trình soạn thảo Blockly — Kịch bản #11
 greeting = get_config("lcdGreeting", "${safeGreeting}")
 page = 0
@@ -386,7 +390,7 @@ while get_time() < ${durationS}:
     aqi = tinh_aqi(pm25, co2)
     if pm25 > ${pmWarn} or co2 > ${co2Warn} or t > ${tempWarn}:
 ${warnThenLines.join("\n")}
-    else:
+    elif pm25 < ${warnStopPm} and co2 < ${warnStopCo2} and t < ${warnStopTemp}:
 ${warnElseLines.join("\n")}
 
     if pm25 > ${pmDanger} or co2 > ${co2Danger}:

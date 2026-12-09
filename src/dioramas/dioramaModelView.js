@@ -6,6 +6,7 @@ import {
   sseClient
 } from "../api/client.js";
 import { aqiBadgeMeta, computeAqi, formatLcd1602Lines } from "../data/scenario11.js";
+import { sirenAudio } from "../audio/sirenAudio.js";
 import { icon } from "../icons.js";
 import { StationScene3D } from "../scene/station3d.js";
 import {
@@ -46,18 +47,60 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   let lcdPage = 0;
   let stationMode = "autonomous";
 
-  // Live sensor stimulus local state synced with sliders
-  const stim = { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 };
+  // Unified sensor state read by sliders, readouts, LCD, AQI HUD, and 3D station
+  const sensors = { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 };
+  const displaySensors = { ...sensors };
+  const decreasing = { pm25: false, co2: false, temp: false, humidity: false };
+  const dragHoldUntil = { pm25: 0, co2: 0, temp: 0, humidity: 0 };
+  let draggingKey = null;
+  let smoothRafId = null;
 
   const toggleCtrl = createToggleController({ onUpdate: updateDynamicSections });
 
-  function syncStimFromDevices() {
+  function isFanCurrentlyOn() {
+    const fan = (viewData?.devices || []).find((d) => d.deviceType === "FAN");
+    return Boolean(fan?.attributes?.status);
+  }
+
+  function applySensorUpdate(key, rawVal, { initial = false, fanOn = isFanCurrentlyOn() } = {}) {
+    const nextVal = Number(rawVal);
+    if (!Number.isFinite(nextVal)) return;
+    if (!initial && (draggingKey === key || Date.now() < dragHoldUntil[key])) return;
+    const delta = nextVal - sensors[key];
+    if (key in decreasing) {
+      if (!fanOn) decreasing[key] = false;
+      else if (delta < -0.15) decreasing[key] = true;
+      else if (delta > 0.15) decreasing[key] = false;
+    }
+    sensors[key] = nextVal;
+    if (initial) {
+      displaySensors[key] = nextVal;
+      decreasing[key] = false;
+    }
+  }
+
+  function syncStimFromDevices({ initial = false } = {}) {
     const devs = viewData?.devices || [];
     const byType = Object.fromEntries(devs.map((d) => [d.deviceType, d]));
-    if (byType.DUST_PM25?.attributes?.value !== undefined) stim.pm25 = Number(byType.DUST_PM25.attributes.value);
-    if (byType.CO2_SENSOR?.attributes?.value !== undefined) stim.co2 = Number(byType.CO2_SENSOR.attributes.value);
-    if (byType.TEMP_HUMIDITY?.attributes?.temp !== undefined) stim.temp = Number(byType.TEMP_HUMIDITY.attributes.temp);
-    if (byType.TEMP_HUMIDITY?.attributes?.humidity !== undefined) stim.humidity = Number(byType.TEMP_HUMIDITY.attributes.humidity);
+    const fanOn = Boolean(byType.FAN?.attributes?.status);
+    if (!fanOn) {
+      decreasing.pm25 = false;
+      decreasing.co2 = false;
+      decreasing.temp = false;
+    }
+    if (byType.DUST_PM25?.attributes?.value !== undefined) {
+      applySensorUpdate("pm25", byType.DUST_PM25.attributes.value, { initial, fanOn });
+    }
+    if (byType.CO2_SENSOR?.attributes?.value !== undefined) {
+      applySensorUpdate("co2", byType.CO2_SENSOR.attributes.value, { initial, fanOn });
+    }
+    if (byType.TEMP_HUMIDITY?.attributes?.temp !== undefined) {
+      applySensorUpdate("temp", byType.TEMP_HUMIDITY.attributes.temp, { initial, fanOn });
+    }
+    if (byType.TEMP_HUMIDITY?.attributes?.humidity !== undefined) {
+      applySensorUpdate("humidity", byType.TEMP_HUMIDITY.attributes.humidity, { initial, fanOn });
+    }
+    if (!initial) ensureSmoothRaf();
   }
 
   function renderShell() {
@@ -129,7 +172,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
                   </button>
                   <button class="cam-btn" type="button" data-cam="board" style="min-height:40px;display:inline-flex;align-items:center;gap:0.35rem">
                     ${icon("cpu", { size: 14 })}
-                    <span>Bộ não ESP32</span>
+                    <span>Mạch điều khiển</span>
                   </button>
                 </div>
                 <div class="row-wrap">
@@ -152,10 +195,36 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
                 </div>
                 ${
                   mode === "view"
-                    ? `<button class="btn btn-sm" type="button" data-action="pulse-button" style="min-height:40px">
-                        ${icon("circle-dot", { size: 15 })}
-                        <span>Đổi trang màn hình</span>
-                      </button>`
+                    ? `<div class="row-wrap" style="gap:0.5rem">
+                        <div class="siren-audio-control">
+                          <button
+                            class="btn btn-sm"
+                            type="button"
+                            id="live-siren-toggle"
+                            data-action="toggle-siren"
+                            aria-pressed="${!sirenAudio.getState().muted}"
+                          >
+                            ${icon(sirenAudio.getState().muted ? "volume-x" : "volume-2", { size: 15 })}
+                            <span>${sirenAudio.getState().muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>
+                          </button>
+                          <input
+                            type="range"
+                            id="live-siren-volume"
+                            data-action="siren-volume"
+                            min="0"
+                            max="100"
+                            step="5"
+                            value="${sirenAudio.getState().volumePct}"
+                            aria-label="Âm lượng còi hú"
+                            title="Âm lượng còi hú"
+                            class="siren-volume-range"
+                          />
+                        </div>
+                        <button class="btn btn-sm" type="button" data-action="pulse-button" style="min-height:40px">
+                          ${icon("circle-dot", { size: 15 })}
+                          <span>Đổi trang màn hình</span>
+                        </button>
+                      </div>`
                     : ""
                 }
               </div>
@@ -186,15 +255,33 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
                     </div>
                     <div class="stimuli-grid">
                       <div class="slider-card">
-                        <div class="slider-head"><label for="stim-range-pm25">Bụi mịn PM2.5</label><span class="mono" id="val-pm25">38.5 µg/m³</span></div>
-                        <input id="stim-range-pm25" type="range" min="0" max="500" step="1" value="38.5" data-stim="pm25" aria-label="Bụi mịn PM2.5" />
+                        <div class="slider-head">
+                          <label for="stim-range-pm25">Bụi mịn PM2.5</label>
+                          <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                            <span class="scrub-indicator" data-scrub-badge="pm25" hidden>đang giảm ↓</span>
+                            <span class="mono" id="val-pm25">38.5 µg/m³</span>
+                          </span>
+                        </div>
+                        <input id="stim-range-pm25" type="range" min="0" max="500" step="0.5" value="38.5" data-stim="pm25" aria-label="Bụi mịn PM2.5" />
                       </div>
                       <div class="slider-card">
-                        <div class="slider-head"><label for="stim-range-co2">Khí CO₂</label><span class="mono" id="val-co2">520 ppm</span></div>
+                        <div class="slider-head">
+                          <label for="stim-range-co2">Khí CO₂</label>
+                          <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                            <span class="scrub-indicator" data-scrub-badge="co2" hidden>đang giảm ↓</span>
+                            <span class="mono" id="val-co2">520 ppm</span>
+                          </span>
+                        </div>
                         <input id="stim-range-co2" type="range" min="400" max="5000" step="10" value="520" data-stim="co2" aria-label="Khí CO₂" />
                       </div>
                       <div class="slider-card">
-                        <div class="slider-head"><label for="stim-range-temp">Nhiệt độ</label><span class="mono" id="val-temp">27.8 °C</span></div>
+                        <div class="slider-head">
+                          <label for="stim-range-temp">Nhiệt độ</label>
+                          <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                            <span class="scrub-indicator" data-scrub-badge="temp" hidden>đang giảm ↓</span>
+                            <span class="mono" id="val-temp">27.8 °C</span>
+                          </span>
+                        </div>
                         <input id="stim-range-temp" type="range" min="0" max="50" step="0.5" value="27.8" data-stim="temp" aria-label="Nhiệt độ" />
                       </div>
                       <div class="slider-card">
@@ -242,6 +329,91 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     `;
   }
 
+  function renderSensorControlsAndHud() {
+    if (!viewData) return;
+    const fanOn = isFanCurrentlyOn();
+
+    // Update HUD & LCD directly from unified displaySensors state
+    const aqi = computeAqi(displaySensors.pm25, displaySensors.co2);
+    const meta = aqiBadgeMeta(aqi.score);
+    const aqiPill = document.getElementById("live-aqi-pill");
+    if (aqiPill) {
+      aqiPill.className = `aqi-pill ${meta.cls}`;
+      aqiPill.textContent = `AQI ${aqi.score} · ${meta.label} (PM2.5 ${Math.round(displaySensors.pm25)} · CO₂ ${Math.round(displaySensors.co2)})`;
+    }
+
+    const lcdDev = (viewData.devices || []).find((d) => d.deviceType === "LCD_1602");
+    const lcdLines = lcdDev?.attributes?.line1
+      ? [lcdDev.attributes.line1, lcdDev.attributes.line2 ?? ""]
+      : formatLcd1602Lines({ lcdGreeting: viewData.lcdGreeting, ...displaySensors, page: lcdPage });
+
+    const lcdEl = document.getElementById("live-lcd");
+    if (lcdEl) {
+      lcdEl.innerHTML = `
+        <div class="lcd-line">${escapeHtml(String(lcdLines[0] ?? "").slice(0, 16).padEnd(16, " "))}</div>
+        <div class="lcd-line">${escapeHtml(String(lcdLines[1] ?? "").slice(0, 16).padEnd(16, " "))}</div>
+      `;
+    }
+
+    const setText = (id, text) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = text;
+    };
+    setText("val-pm25", `${displaySensors.pm25.toFixed(1)} µg/m³`);
+    setText("val-co2", `${Math.round(displaySensors.co2)} ppm`);
+    setText("val-temp", `${displaySensors.temp.toFixed(1)} °C`);
+    setText("val-humidity", `${Math.round(displaySensors.humidity)} %RH`);
+
+    for (const [key, val] of Object.entries(displaySensors)) {
+      const input = container.querySelector(`input[data-stim="${key}"]`);
+      if (input && draggingKey !== key) {
+        input.value = String(key === "pm25" || key === "temp" ? Math.round(val * 10) / 10 : Math.round(val));
+      }
+      const badge = container.querySelector(`[data-scrub-badge="${key}"]`);
+      if (badge) {
+        const isScrubbing = fanOn && Boolean(decreasing[key]) && draggingKey !== key;
+        badge.hidden = !isScrubbing;
+      }
+    }
+
+    const buzzerDev = (viewData.devices || []).find((d) => d.deviceType === "BUZZER");
+    sirenAudio.setBuzzerActive(Boolean(buzzerDev?.attributes?.status));
+
+    scene3d?.updateState({
+      pm25: displaySensors.pm25,
+      co2: displaySensors.co2,
+      temp: displaySensors.temp,
+      humidity: displaySensors.humidity,
+      aqi: aqi.score
+    });
+  }
+
+  function ensureSmoothRaf() {
+    if (smoothRafId != null) return;
+    const tick = () => {
+      smoothRafId = null;
+      let moving = false;
+      for (const key of Object.keys(sensors)) {
+        if (draggingKey === key) {
+          displaySensors[key] = sensors[key];
+          continue;
+        }
+        const diff = sensors[key] - displaySensors[key];
+        if (Math.abs(diff) > 0.08) {
+          displaySensors[key] += diff * 0.24;
+          moving = true;
+        } else {
+          displaySensors[key] = sensors[key];
+        }
+      }
+      renderSensorControlsAndHud();
+      if (moving) {
+        smoothRafId = requestAnimationFrame(tick);
+      }
+    };
+    smoothRafId = requestAnimationFrame(tick);
+  }
+
   function updateDynamicSections() {
     if (!viewData) return;
 
@@ -253,44 +425,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
         mode === "view" ? `${viewData.name} — 3D Trực tiếp` : `${viewData.name} — Cấu hình Mô hình 3D`;
     }
 
-    // Update HUD & LCD
-    const aqi = computeAqi(stim.pm25, stim.co2);
-    const meta = aqiBadgeMeta(aqi.score);
-    const aqiPill = document.getElementById("live-aqi-pill");
-    if (aqiPill) {
-      aqiPill.className = `aqi-pill ${meta.cls}`;
-      aqiPill.textContent = `AQI ${aqi.score} · ${meta.label} (PM2.5 ${Math.round(stim.pm25)} · CO₂ ${Math.round(stim.co2)})`;
-    }
-
-    const lcdDev = (viewData.devices || []).find((d) => d.deviceType === "LCD_1602");
-    const lcdLines = lcdDev?.attributes?.line1
-      ? [lcdDev.attributes.line1, lcdDev.attributes.line2 ?? ""]
-      : formatLcd1602Lines({ lcdGreeting: viewData.lcdGreeting, ...stim, page: lcdPage });
-
-    const lcdEl = document.getElementById("live-lcd");
-    if (lcdEl) {
-      lcdEl.innerHTML = `
-        <div class="lcd-line">${escapeHtml(String(lcdLines[0] ?? "").slice(0, 16).padEnd(16, " "))}</div>
-        <div class="lcd-line">${escapeHtml(String(lcdLines[1] ?? "").slice(0, 16).padEnd(16, " "))}</div>
-      `;
-    }
-
-    // Update slider readouts in /view
-    const setText = (id, text) => {
-      const el = document.getElementById(id);
-      if (el) el.textContent = text;
-    };
-    setText("val-pm25", `${stim.pm25.toFixed(1)} µg/m³`);
-    setText("val-co2", `${Math.round(stim.co2)} ppm`);
-    setText("val-temp", `${stim.temp.toFixed(1)} °C`);
-    setText("val-humidity", `${Math.round(stim.humidity)} %RH`);
-
-    for (const [key, val] of Object.entries(stim)) {
-      const input = container.querySelector(`input[data-stim="${key}"]`);
-      if (input && document.activeElement !== input) {
-        input.value = String(val);
-      }
-    }
+    renderSensorControlsAndHud();
 
     scene3d?.syncDeviceBindings({
       devices: viewData.devices || [],
@@ -648,6 +783,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
 
   async function loadView({ loadModelIfGlb = false } = {}) {
     try {
+      const wasLoaded = Boolean(viewData);
       const requests = [dioramasApi.getView(dioramaId)];
       if (mode === "model" && allTopics.length === 0) {
         requests.push(catalogApi.listTopics());
@@ -655,7 +791,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
       const [v, topicsRes] = await Promise.all(requests);
       viewData = v;
       if (topicsRes?.data) allTopics = topicsRes.data;
-      syncStimFromDevices();
+      syncStimFromDevices({ initial: !wasLoaded });
 
       if (loadModelIfGlb && viewData.sceneType === "glb" && viewData.modelUrl && scene3d) {
         try {
@@ -692,12 +828,26 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     const presetBtn = e.target.closest("[data-preset]");
     if (presetBtn) {
       const p = presetBtn.dataset.preset;
-      if (p === "clean") Object.assign(stim, { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 });
-      else if (p === "warn") Object.assign(stim, { pm25: 125, co2: 1150, temp: 30, humidity: 68 });
-      else if (p === "danger") Object.assign(stim, { pm25: 185, co2: 1650, temp: 33, humidity: 72 });
+      let nextPreset = null;
+      if (p === "clean") nextPreset = { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 };
+      else if (p === "warn") nextPreset = { pm25: 125, co2: 1150, temp: 30, humidity: 68 };
+      else if (p === "danger") nextPreset = { pm25: 185, co2: 1650, temp: 33, humidity: 72 };
+      if (nextPreset) {
+        Object.assign(sensors, nextPreset);
+        Object.assign(displaySensors, nextPreset);
+        decreasing.pm25 = false;
+        decreasing.co2 = false;
+        decreasing.temp = false;
+        const holdUntil = Date.now() + 700;
+        for (const k of Object.keys(dragHoldUntil)) dragHoldUntil[k] = holdUntil;
+        if (stimTimer) {
+          clearTimeout(stimTimer);
+          stimTimer = null;
+        }
+      }
       updateDynamicSections();
       try {
-        await dioramasApi.sendStimuli(dioramaId, { ...stim });
+        await dioramasApi.sendStimuli(dioramaId, { ...sensors, dragging: false });
       } catch (err) {
         showToast(err.message || "Không gửi được preset môi trường.", "error");
       }
@@ -739,6 +889,11 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
       } catch (err) {
         showToast(err.message || "Không chuyển được trang màn hình.", "error");
       }
+    } else if (action === "toggle-siren") {
+      sirenAudio.unlock();
+      const next = sirenAudio.toggleMuted();
+      btn.innerHTML = `${icon(next.muted ? "volume-x" : "volume-2", { size: 15 })} <span>${next.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>`;
+      btn.setAttribute("aria-pressed", next.muted ? "false" : "true");
     } else if (action === "close-topic") {
       activeTopic = null;
       renderTopicDrawer();
@@ -771,12 +926,58 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     }
   };
 
-  const onInput = (e) => {
+  const onPointerDown = (e) => {
     const key = e.target?.dataset?.stim;
     if (!key) return;
-    stim[key] = Number(e.target.value);
-    updateDynamicSections();
-    queueStimulus({ [key]: stim[key] });
+    draggingKey = key;
+    decreasing[key] = false;
+    dragHoldUntil[key] = Date.now() + 1200;
+    dioramasApi.sendStimuli(dioramaId, { dragging: true }).catch(() => {});
+  };
+
+  const releaseDrag = () => {
+    if (!draggingKey) return;
+    const key = draggingKey;
+    draggingKey = null;
+    dragHoldUntil[key] = Date.now() + 650;
+    if (stimTimer) {
+      clearTimeout(stimTimer);
+      stimTimer = null;
+    }
+    dioramasApi.sendStimuli(dioramaId, { [key]: sensors[key], dragging: false }).catch(() => {});
+  };
+
+  const onInput = (e) => {
+    if (e.target?.dataset?.action === "siren-volume") {
+      sirenAudio.unlock();
+      sirenAudio.setVolume(Number(e.target.value) / 100);
+      return;
+    }
+    const key = e.target?.dataset?.stim;
+    if (!key) return;
+    const val = Number(e.target.value);
+    sensors[key] = val;
+    displaySensors[key] = val;
+    decreasing[key] = false;
+    dragHoldUntil[key] = Date.now() + 650;
+    renderSensorControlsAndHud();
+    queueStimulus({ [key]: sensors[key], dragging: draggingKey === key });
+  };
+
+  const onChange = (e) => {
+    const key = e.target?.dataset?.stim;
+    if (!key) return;
+    const val = Number(e.target.value);
+    sensors[key] = val;
+    displaySensors[key] = val;
+    dragHoldUntil[key] = Date.now() + 650;
+    if (draggingKey === key) draggingKey = null;
+    if (stimTimer) {
+      clearTimeout(stimTimer);
+      stimTimer = null;
+    }
+    renderSensorControlsAndHud();
+    dioramasApi.sendStimuli(dioramaId, { [key]: sensors[key], dragging: false }).catch(() => {});
   };
 
   const onSubmit = async (e) => {
@@ -813,6 +1014,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   };
 
   // Mount persistent shell + Three.js scene
+  sirenAudio.preload();
   renderShell();
   const stage = document.getElementById("diorama-3d-stage");
   scene3d = new StationScene3D(stage, {
@@ -836,8 +1038,14 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   });
 
   container.addEventListener("click", onClick);
+  container.addEventListener("pointerdown", onPointerDown);
+  container.addEventListener("touchstart", onPointerDown, { passive: true });
   container.addEventListener("input", onInput);
+  container.addEventListener("change", onChange);
   container.addEventListener("submit", onSubmit);
+  window.addEventListener("pointerup", releaseDrag);
+  window.addEventListener("pointercancel", releaseDrag);
+  window.addEventListener("touchend", releaseDrag);
 
   const unsubDev = sseClient.on("device.updated", (payload) => {
     if (!viewData) return;
@@ -862,17 +1070,20 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     if (payload?.gatewayId && allowedGateways.size > 0 && !allowedGateways.has(payload.gatewayId)) {
       return;
     }
-    if (typeof payload.pm25 === "number") stim.pm25 = payload.pm25;
-    if (typeof payload.co2 === "number") stim.co2 = payload.co2;
-    if (typeof payload.temp === "number") stim.temp = payload.temp;
-    if (typeof payload.humidity === "number") stim.humidity = payload.humidity;
-    scene3d?.updateState({
-      pm25: stim.pm25,
-      co2: stim.co2,
-      temp: stim.temp,
-      humidity: stim.humidity,
-      aqi: payload.aqi
-    });
+    const fanOn = Array.isArray(payload.do) ? Boolean(payload.do[0]) : isFanCurrentlyOn();
+    if (!fanOn) {
+      decreasing.pm25 = false;
+      decreasing.co2 = false;
+      decreasing.temp = false;
+    }
+    if (typeof payload.pm25 === "number") applySensorUpdate("pm25", payload.pm25, { fanOn });
+    if (typeof payload.co2 === "number") applySensorUpdate("co2", payload.co2, { fanOn });
+    if (typeof payload.temp === "number") applySensorUpdate("temp", payload.temp, { fanOn });
+    if (typeof payload.humidity === "number") applySensorUpdate("humidity", payload.humidity, { fanOn });
+    if (Array.isArray(payload.do)) {
+      sirenAudio.setBuzzerActive(Boolean(payload.do[2]));
+    }
+    ensureSmoothRaf();
     updateDynamicSections();
   });
 
@@ -884,12 +1095,20 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   loadView({ loadModelIfGlb: true });
 
   return () => {
+    sirenAudio.stopImmediate();
     if (stimTimer) clearTimeout(stimTimer);
+    if (smoothRafId != null) cancelAnimationFrame(smoothRafId);
     toggleCtrl.dispose();
     scene3d?.dispose();
     container.removeEventListener("click", onClick);
+    container.removeEventListener("pointerdown", onPointerDown);
+    container.removeEventListener("touchstart", onPointerDown);
     container.removeEventListener("input", onInput);
+    container.removeEventListener("change", onChange);
     container.removeEventListener("submit", onSubmit);
+    window.removeEventListener("pointerup", releaseDrag);
+    window.removeEventListener("pointercancel", releaseDrag);
+    window.removeEventListener("touchend", releaseDrag);
     unsubDev();
     unsubTel();
     unsubCmd();

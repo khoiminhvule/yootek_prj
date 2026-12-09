@@ -111,6 +111,16 @@
         { "temp": 70 },
         { "humidity": 5 }
       ]
+    },
+    "H10_fan_scrubbing_and_hysteresis": {
+      "description": "Ở chế độ tương tác, khi PM2.5=160 quạt bật và hút giảm dần bụi mịn qua dải trễ 80..100 rồi tự tắt khi xuống dưới 80.",
+      "initialValues": { "pm25": 160, "co2": 520, "temp": 27.5, "humidity": 62 },
+      "expected": {
+        "hysteresisMin": 83,
+        "hysteresisMax": 97,
+        "finalMaxPm25": 80,
+        "finalFan": false
+      }
     }
   },
   "classroomTelemetryDay": [

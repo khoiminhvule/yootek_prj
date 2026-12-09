@@ -93,7 +93,8 @@ export class VirtualGateway {
     if (this.tickIntervalMs > 0 && !this.tickTimer) {
       this.tickTimer = setInterval(() => {
         if (this.faultMode !== "offline") {
-          this.stepEnvironment();
+          const dt = Math.max(0.25, (this.tickIntervalMs / 1000) * 0.7);
+          this.stepEnvironment({ dt });
         }
       }, this.tickIntervalMs);
       this.tickTimer.unref?.();
@@ -142,8 +143,8 @@ export class VirtualGateway {
     this.publishJson(topicUpTelemetry(this.macAddress), this.env.toTelemetryPayload(), { qos: 0 });
   }
 
-  stepEnvironment() {
-    this.env.step();
+  stepEnvironment(opts = {}) {
+    this.env.step(opts);
     this.publishTelemetry();
     return this.env.getState();
   }
@@ -194,6 +195,17 @@ export class VirtualGateway {
     if (channel === "sim") {
       const inject = msg.inject ?? {};
       this.env.inject(inject);
+      const hasTelemetryChange =
+        typeof inject.pm25 === "number" ||
+        typeof inject.ai1Volts === "number" ||
+        typeof inject.co2 === "number" ||
+        typeof inject.ai2Volts === "number" ||
+        typeof inject.temp === "number" ||
+        typeof inject.ai3Volts === "number" ||
+        typeof inject.humidity === "number" ||
+        Boolean(inject.ai) ||
+        Boolean(inject.bus) ||
+        Boolean(inject.di);
       if (inject.buttonPress || inject.di?.["1"] === 1) {
         this.publishJson(
           topicUpEvent(this.macAddress),
@@ -208,7 +220,9 @@ export class VirtualGateway {
         }, 450);
         this.buttonReleaseTimer.unref?.();
       }
-      this.publishTelemetry();
+      if (hasTelemetryChange || inject.dragging === undefined) {
+        this.publishTelemetry();
+      }
       return;
     }
 

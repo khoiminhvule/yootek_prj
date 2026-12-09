@@ -1,4 +1,5 @@
 import { F, FRAME_STRIDE } from "../sim/frameLayout.js";
+import { getTheme } from "../theme.js";
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
   const radius = Math.min(r, w / 2, h / 2);
@@ -93,8 +94,15 @@ export class OscilloscopePanel {
 
   draw() {
     const th = this.thresholds;
+    const isDark = getTheme() === "dark";
     const pmMax = Math.max(250, Math.ceil((Math.max(th.pmWarn, th.pmDanger) * 1.25) / 50) * 50);
     const co2Max = Math.max(2200, Math.ceil((Math.max(th.co2Warn, th.co2Danger) * 1.25) / 200) * 200);
+    const warnBg = isDark ? "#2a2417" : "#fef3c7";
+    const warnTxt = isDark ? "#fcd34d" : "#92400e";
+    const warnStroke = isDark ? "#fbbf24" : "#d97706";
+    const dangerBg = isDark ? "#331a24" : "#fee2e2";
+    const dangerTxt = isDark ? "#fca5a5" : "#991b1b";
+    const dangerStroke = isDark ? "#f87171" : "#dc2626";
 
     this.#drawChannel(this.canvases.ch1, {
       title: "Kênh 1: Bụi mịn PM2.5",
@@ -102,10 +110,10 @@ export class OscilloscopePanel {
       minY: 0,
       maxY: pmMax,
       guides: [
-        { y: th.pmWarn, color: "#facc15", bg: "rgba(66, 32, 6, 0.92)", textColor: "#fde047", label: `Cảnh báo ${th.pmWarn}` },
-        { y: th.pmDanger, color: "#f87171", bg: "rgba(69, 10, 10, 0.92)", textColor: "#fecaca", label: `Nguy hại ${th.pmDanger}` }
+        { y: th.pmWarn, color: warnStroke, bg: warnBg, textColor: warnTxt, label: `Cảnh báo ${th.pmWarn}` },
+        { y: th.pmDanger, color: dangerStroke, bg: dangerBg, textColor: dangerTxt, label: `Nguy hại ${th.pmDanger}` }
       ],
-      series: [{ key: "pm25", color: "#38bdf8", width: 2.2 }],
+      series: [{ key: "pm25", color: isDark ? "#38bdf8" : "#0284c7", width: 2.3 }],
       formatReadout: (latest) => `${Number(latest.pm25 ?? 0).toFixed(1)} µg/m³`
     });
 
@@ -115,10 +123,10 @@ export class OscilloscopePanel {
       minY: 400,
       maxY: co2Max,
       guides: [
-        { y: th.co2Warn, color: "#facc15", bg: "rgba(66, 32, 6, 0.92)", textColor: "#fde047", label: `Cảnh báo ${th.co2Warn}` },
-        { y: th.co2Danger, color: "#f87171", bg: "rgba(69, 10, 10, 0.92)", textColor: "#fecaca", label: `Nguy hại ${th.co2Danger}` }
+        { y: th.co2Warn, color: warnStroke, bg: warnBg, textColor: warnTxt, label: `Cảnh báo ${th.co2Warn}` },
+        { y: th.co2Danger, color: dangerStroke, bg: dangerBg, textColor: dangerTxt, label: `Nguy hại ${th.co2Danger}` }
       ],
-      series: [{ key: "co2", color: "#fbbf24", width: 2.2 }],
+      series: [{ key: "co2", color: isDark ? "#fbbf24" : "#d97706", width: 2.3 }],
       formatReadout: (latest) => `${Math.round(latest.co2 ?? 400)} ppm`
     });
 
@@ -128,11 +136,17 @@ export class OscilloscopePanel {
       minY: 0,
       maxY: 100,
       guides: [
-        { y: th.tempWarn, color: "#fb923c", bg: "rgba(67, 20, 7, 0.92)", textColor: "#fed7aa", label: `Cảnh báo ${th.tempWarn}°C` }
+        {
+          y: th.tempWarn,
+          color: isDark ? "#fb923c" : "#ea580c",
+          bg: isDark ? "#312018" : "#ffedd5",
+          textColor: isDark ? "#fdba74" : "#9a3412",
+          label: `Cảnh báo ${th.tempWarn}°C`
+        }
       ],
       series: [
-        { key: "temp", color: "#fb7185", width: 2.2, label: "Nhiệt °C" },
-        { key: "hum", color: "#34d399", width: 2, label: "Ẩm %" }
+        { key: "temp", color: isDark ? "#fb7185" : "#e11d48", width: 2.3, label: "Nhiệt °C" },
+        { key: "hum", color: isDark ? "#34d399" : "#059669", width: 2.1, label: "Ẩm %" }
       ],
       formatReadout: (latest) => `${Number(latest.temp ?? 0).toFixed(1)}°C · ${Math.round(latest.hum ?? 0)}%`
     });
@@ -162,10 +176,11 @@ export class OscilloscopePanel {
   }
 
   #drawGridAndHeader(ctx, w, padL, padR, padT, plotW, plotH, title, readoutText, readoutColor) {
-    ctx.fillStyle = "#090d16";
+    const isDark = getTheme() === "dark";
+    ctx.fillStyle = isDark ? "#151a2b" : "#fffdf9";
     ctx.fillRect(0, 0, w, padT + plotH + 24);
 
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+    ctx.strokeStyle = isDark ? "#26304c" : "#ece5da";
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const y = padT + (plotH / 4) * i;
@@ -181,7 +196,7 @@ export class OscilloscopePanel {
       ctx.lineTo(x, padT + plotH);
       ctx.stroke();
     }
-    ctx.strokeStyle = "rgba(148, 163, 184, 0.24)";
+    ctx.strokeStyle = isDark ? "#384569" : "#dcd4c8";
     ctx.strokeRect(padL, padT, plotW, plotH);
 
     // X-axis time ticks along bottom
@@ -192,8 +207,8 @@ export class OscilloscopePanel {
     const tSpan = Math.max(1, tEnd - tMin);
     const tMid = tMin + tSpan / 2;
 
-    ctx.fillStyle = hasRun ? "#cbd5e1" : "#64748b";
-    ctx.font = '500 10px "JetBrains Mono", monospace';
+    ctx.fillStyle = hasRun ? (isDark ? "#94a3b8" : "#57534e") : (isDark ? "#64748b" : "#a8a29e");
+    ctx.font = '600 10px "JetBrains Mono", monospace';
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
     ctx.fillText(`${tMin.toFixed(1)}s`, padL, padT + plotH + 6);
@@ -203,13 +218,13 @@ export class OscilloscopePanel {
     ctx.fillText(`${tEnd.toFixed(1)}s`, padL + plotW, padT + plotH + 6);
 
     // Title & top-right live readout
-    ctx.fillStyle = "#f1f5f9";
-    ctx.font = '600 12.5px "Be Vietnam Pro", sans-serif';
+    ctx.fillStyle = isDark ? "#e5e7eb" : "#262320";
+    ctx.font = '700 12.5px "Nunito", "Be Vietnam Pro", sans-serif';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(title, 10, 15);
 
-    ctx.fillStyle = readoutText && readoutText !== "—" ? readoutColor : "#64748b";
+    ctx.fillStyle = readoutText && readoutText !== "—" ? readoutColor : (isDark ? "#64748b" : "#a8a29e");
     ctx.font = '700 13px "JetBrains Mono", monospace';
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -257,7 +272,8 @@ export class OscilloscopePanel {
       { val: midY, y: padT + plotH / 2 },
       { val: cfg.minY, y: padT + plotH - 2 }
     ];
-    ctx.fillStyle = "#94a3b8";
+    const isDark = getTheme() === "dark";
+    ctx.fillStyle = isDark ? "#94a3b8" : "#57534e";
     ctx.font = '500 10px "JetBrains Mono", monospace';
     ctx.textAlign = "right";
     ctx.textBaseline = "middle";
@@ -269,8 +285,8 @@ export class OscilloscopePanel {
       ctx.save();
       ctx.translate(10, padT + plotH / 2);
       ctx.rotate(-Math.PI / 2);
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+      ctx.fillStyle = isDark ? "#94a3b8" : "#78716c";
+      ctx.font = '600 9.5px "Nunito", "Be Vietnam Pro", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(cfg.unit, 0, 0);
@@ -389,20 +405,21 @@ export class OscilloscopePanel {
       "#a78bfa"
     );
 
+    const isDark = getTheme() === "dark";
     const digitalLanes = [
-      { key: "fan", label: "Quạt", color: "#38bdf8", topFrac: 0.06, botFrac: 0.3 },
-      { key: "led", label: "Đèn", color: "#facc15", topFrac: 0.37, botFrac: 0.61 },
-      { key: "buzzer", label: "Còi", color: "#f87171", topFrac: 0.68, botFrac: 0.92 }
+      { key: "fan", label: "Quạt", color: isDark ? "#38bdf8" : "#0284c7", topFrac: 0.06, botFrac: 0.3 },
+      { key: "led", label: "Đèn", color: isDark ? "#fbbf24" : "#d97706", topFrac: 0.37, botFrac: 0.61 },
+      { key: "buzzer", label: "Còi", color: isDark ? "#f87171" : "#dc2626", topFrac: 0.68, botFrac: 0.92 }
     ];
 
     // Left Y-axis lane guides & labels (0/1 step rails)
-    ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+    ctx.font = '700 9.5px "Nunito", "Be Vietnam Pro", sans-serif';
     for (const lane of digitalLanes) {
       const y1 = padT + lane.topFrac * plotH;
       const y0 = padT + lane.botFrac * plotH;
       const yMid = (y1 + y0) / 2;
 
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+      ctx.strokeStyle = isDark ? "#2a3554" : "#e7e0d6";
       ctx.setLineDash([2, 3]);
       ctx.beginPath();
       ctx.moveTo(padL, y0);
@@ -415,11 +432,11 @@ export class OscilloscopePanel {
       ctx.textBaseline = "middle";
       ctx.fillText(lane.label, padL - 12, yMid);
 
-      ctx.fillStyle = "#64748b";
+      ctx.fillStyle = isDark ? "#94a3b8" : "#78716c";
       ctx.font = '500 8px "JetBrains Mono", monospace';
       ctx.fillText("1", padL - 4, y1 + 2);
       ctx.fillText("0", padL - 4, y0);
-      ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+      ctx.font = '700 9.5px "Nunito", "Be Vietnam Pro", sans-serif';
     }
 
     // Independent right Y-axis for Power (W)
@@ -431,7 +448,7 @@ export class OscilloscopePanel {
       return padT + (1 - norm) * plotH;
     };
 
-    ctx.fillStyle = "#c4b5fd";
+    ctx.fillStyle = isDark ? "#c4b5fd" : "#6d28d9";
     ctx.font = '600 9.5px "JetBrains Mono", monospace';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
@@ -442,8 +459,8 @@ export class OscilloscopePanel {
     ctx.save();
     ctx.translate(w - 8, padT + plotH / 2);
     ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = "#a78bfa";
-    ctx.font = '600 9px "Be Vietnam Pro", sans-serif';
+    ctx.fillStyle = isDark ? "#a78bfa" : "#7c3aed";
+    ctx.font = '600 9px "Nunito", "Be Vietnam Pro", sans-serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("Công suất (W)", 0, 0);
@@ -460,7 +477,7 @@ export class OscilloscopePanel {
         const yHigh = padT + lane.topFrac * plotH;
         const yLow = padT + lane.botFrac * plotH;
         ctx.strokeStyle = lane.color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.1;
         ctx.lineJoin = "miter";
         ctx.beginPath();
         let prevY = Number(pts[0][lane.key] ?? 0) > 0.5 ? yHigh : yLow;
@@ -477,7 +494,7 @@ export class OscilloscopePanel {
       }
 
       // Smooth right-axis trace for Power (W)
-      ctx.strokeStyle = "#a78bfa";
+      ctx.strokeStyle = isDark ? "#a78bfa" : "#7c3aed";
       ctx.lineWidth = 1.9;
       ctx.lineJoin = "round";
       ctx.beginPath();
@@ -494,10 +511,10 @@ export class OscilloscopePanel {
     this.#drawLegend(
       ctx,
       [
-        { label: "Quạt", color: "#38bdf8" },
-        { label: "Đèn", color: "#facc15" },
-        { label: "Còi", color: "#f87171" },
-        { label: "W (phải)", color: "#a78bfa" }
+        { label: "Quạt", color: isDark ? "#38bdf8" : "#0284c7" },
+        { label: "Đèn", color: isDark ? "#fbbf24" : "#d97706" },
+        { label: "Còi", color: isDark ? "#f87171" : "#dc2626" },
+        { label: "W (phải)", color: isDark ? "#a78bfa" : "#7c3aed" }
       ],
       padL,
       padT,
@@ -506,15 +523,16 @@ export class OscilloscopePanel {
   }
 
   #drawLegend(ctx, legendItems, padL, padT, plotW) {
+    const isDark = getTheme() === "dark";
     let lx = padL + 6;
     const ly = padT + 5;
-    ctx.font = '600 9.5px "Be Vietnam Pro", sans-serif';
+    ctx.font = '700 9.5px "Nunito", "Be Vietnam Pro", sans-serif';
     for (const s of legendItems) {
       const tw = ctx.measureText(s.label).width;
       const bw = tw + 18;
       if (lx + bw > padL + plotW - 10) break;
-      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      ctx.fillStyle = isDark ? "rgba(24, 29, 48, 0.92)" : "rgba(255, 253, 249, 0.94)";
+      ctx.strokeStyle = isDark ? "#384569" : "#dcd4c8";
       ctx.lineWidth = 1;
       drawRoundedRect(ctx, lx, ly, bw, 15, 4);
       ctx.fill();
@@ -525,7 +543,7 @@ export class OscilloscopePanel {
       ctx.arc(lx + 7, ly + 7.5, 3, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "#e2e8f0";
+      ctx.fillStyle = isDark ? "#e5e7eb" : "#262320";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(s.label, lx + 13, ly + 8);

@@ -633,7 +633,10 @@ export function createMqttBridge({
 
   async function sendStimulus({ gateway, inject }) {
     await connect();
-    if (gateway?.dioramaId) {
+    const hasSensorChange =
+      inject &&
+      Object.keys(inject).some((k) => k !== "dragging" && k !== "buttonPress");
+    if (gateway?.dioramaId && hasSensorChange) {
       dioramaStates.get(gateway.dioramaId)?.manualOverrides?.clear();
     }
     client.publish(

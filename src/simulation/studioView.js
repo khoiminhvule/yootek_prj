@@ -18,9 +18,12 @@ import {
   validateWiring
 } from "../data/scenario11.js";
 import { icon } from "../icons.js";
+import { sirenAudio } from "../audio/sirenAudio.js";
+import { getTheme, onThemeChange } from "../theme.js";
 import { StationScene3D } from "../scene/station3d.js";
 import { F, FRAME_STRIDE } from "../sim/frameLayout.js";
 import { LiveMqttRun, WorkerSimRun } from "../sim/simClient.js";
+import { runStudentProgram } from "../sim/pythonEngine.js";
 import { DEFAULT_THRESHOLDS, mountBlocklyEditor } from "./blocklyEditor.js";
 import { OscilloscopePanel } from "./oscilloscope.js";
 
@@ -333,6 +336,19 @@ function getTextareaCursorLine(textarea) {
   };
 }
 
+function extractThresholdsFromPython(source = "", fallback = DEFAULT_THRESHOLDS) {
+  const next = { ...fallback };
+  const pmMatches = [...String(source).matchAll(/\bpm25\s*>\s*([0-9]+(?:\.[0-9]+)?)/g)].map((m) => Number(m[1]));
+  const co2Matches = [...String(source).matchAll(/\bco2\s*>\s*([0-9]+(?:\.[0-9]+)?)/g)].map((m) => Number(m[1]));
+  const tempMatches = [...String(source).matchAll(/\bt\s*>\s*([0-9]+(?:\.[0-9]+)?)/g)].map((m) => Number(m[1]));
+  if (pmMatches.length >= 1 && Number.isFinite(pmMatches[0])) next.pm25Warn = pmMatches[0];
+  if (pmMatches.length >= 2 && Number.isFinite(pmMatches[1])) next.pm25Danger = pmMatches[1];
+  if (co2Matches.length >= 1 && Number.isFinite(co2Matches[0])) next.co2Warn = co2Matches[0];
+  if (co2Matches.length >= 2 && Number.isFinite(co2Matches[1])) next.co2Danger = co2Matches[1];
+  if (tempMatches.length >= 1 && Number.isFinite(tempMatches[0])) next.tempFan = tempMatches[0];
+  return next;
+}
+
 export function renderSimulationStudio(container) {
   const urlParams = new URLSearchParams(window.location.search);
   let targetDioramaId = urlParams.get("dioramaId") || "";
@@ -346,11 +362,10 @@ export function renderSimulationStudio(container) {
   let activeTab = "code"; // "wiring" | "code" | "charts" | "grading"
   let editorSubMode = "blockly"; // "blockly" | "python"
   let execMode = "worker"; // "worker" | "live"
+  let runStatus = "idle"; // "idle" | "running" | "paused" | "error"
   let running = false;
+  let paused = false;
   let speed = 1;
-  let audioEnabled = false;
-  let audioCtx = null;
-  let lastBeepMs = 0;
   let lastRenderedObjMask = -1;
   let rightExpanded = false;
   let mobileSheetOpen = false;
@@ -358,6 +373,45 @@ export function renderSimulationStudio(container) {
   let activeWireSlot = WIRING_SLOTS[0].key;
   let chartFilter = "all";
   let draggedSlotKey = null;
+  let hotReloadTimer = null;
+  let idleLcdPage = 0;
+
+  // Docked Console drawer state (shared across Khối & Python)
+  let consoleOpen = false;
+  let consoleEntries = []; // { id, t, kind: "print"|"device"|"system"|"warn"|"error", text, lineNo, blockId }
+  let consoleUnread = 0;
+  let nextConsoleId = 1;
+  let activePythonLine = null;
+  let errorPythonLine = null;
+
+  // Controlled slider drag, 20Hz throttle & smooth 0.5s preset animation
+  let draggingSensorKey = null;
+  const dragHoldUntil = { pm25: 0, co2: 0, temp: 0, humidity: 0 };
+  const decreasing = { pm25: false, co2: false, temp: false, humidity: false };
+  let lastSliderDomSyncMs = 0;
+  let presetAnimRaf = null;
+  let presetAnimResolve = null;
+
+  const DEFAULT_ENV_SENSORS = {
+    pm25: 38.5,
+    co2: 520,
+    temp: 27.8,
+    humidity: 64
+  };
+
+  let onboardDismissed = false;
+  try {
+    onboardDismissed = window.localStorage.getItem("stem_sim_onboard_dismissed") === "1";
+  } catch {
+    onboardDismissed = false;
+  }
+
+  const unifiedSensors = {
+    pm25: 38.5,
+    co2: 520,
+    temp: 27.8,
+    humidity: 64
+  };
 
   const state = {
     controllerId: CONTROLLERS[0].id,
@@ -367,14 +421,12 @@ export function renderSimulationStudio(container) {
     thresholdErrors: [],
     blocklyState: null,
     envMode: "manual",
-    manualSensors: {
-      pm25: 38.5,
-      co2: 520,
-      temp: 27.8,
-      humidity: 64
-    },
+    sensors: unifiedSensors,
+    manualSensors: unifiedSensors,
     blocks: { ...DEFAULT_STARTER_BLOCKS },
     pythonCode: DEFAULT_STARTER_PYTHON,
+    executablePython: DEFAULT_STARTER_PYTHON,
+    pythonDetached: false,
     objectivesMask: 0,
     latestSummary: null,
     serialLines: [],
@@ -405,46 +457,131 @@ export function renderSimulationStudio(container) {
   const oscilloscope = new OscilloscopePanel();
   oscilloscope.setThresholds(state.thresholds);
 
+  function setRunStatus(nextStatus) {
+    runStatus = nextStatus;
+    running = nextStatus === "running" || nextStatus === "paused";
+    paused = nextStatus === "paused";
+  }
+
   const workerRunner = new WorkerSimRun({
     onFrames: handleRunnerFrames,
     onSerial: handleRunnerSerial,
+    onEvent: (ev) => {
+      if (!ev) return;
+      appendConsoleEntry({
+        t: ev.t ?? state.latestFrame.t ?? 0,
+        kind: ev.kind || "device",
+        text: ev.text || ""
+      });
+    },
+    onLine: (lineNo) => {
+      if (!running || editorSubMode !== "python") return;
+      activePythonLine = Number(lineNo) || null;
+      syncPythonGutterHighlights();
+      if (activePythonLine) {
+        updatePythonCodeExplainerForLine(activePythonLine);
+      }
+    },
+    onTrace: (blockId) => {
+      if (running && editorSubMode === "blockly") {
+        blocklyHandle?.highlightBlock(blockId);
+      }
+    },
     onDone: handleRunnerDone,
-    onError: (msg) => {
-      running = false;
+    onError: (msg, meta = {}) => {
+      setRunStatus("error");
+      sirenAudio.setBuzzerActive(false);
       blocklyHandle?.clearHighlights();
+      clearActuatorsForStop();
+      activePythonLine = null;
+      errorPythonLine = Number.isInteger(meta?.lineNo) && meta.lineNo > 0 ? meta.lineNo : null;
+      syncPythonGutterHighlights();
+      appendConsoleEntry({
+        t: state.latestFrame.t ?? 0,
+        kind: "error",
+        text: msg || "Có lỗi khi chạy chương trình.",
+        lineNo: errorPythonLine,
+        blockId: meta?.blockId || null
+      });
       updatePlaybackControls();
       updateObjectivesSidebar();
       updateTabIndicators();
-      showToast(msg || "Lỗi chạy mô phỏng.", "error");
+      showToast(msg || "Có lỗi nhỏ khi chạy chương trình.", "error");
     }
   });
 
   let liveRunner = null;
 
-  function maybePlayBuzzer(buzzerOn) {
-    if (!audioEnabled || !buzzerOn) return;
-    const now = performance.now();
-    if (now - lastBeepMs < 650) return;
-    lastBeepMs = now;
-    try {
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return;
-      if (!audioCtx) audioCtx = new Ctx();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = "square";
-      osc.frequency.value = 1760;
-      gain.gain.value = 0.03;
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.14);
-    } catch {
-      // ignore audio context block
+  function clearActuatorsForStop() {
+    for (const k of ["pm25", "co2", "temp"]) {
+      decreasing[k] = false;
+      const badge = container.querySelector(`[data-sim-scrub="${k}"]`);
+      if (badge) badge.hidden = true;
     }
+    state.latestFrame = {
+      ...state.latestFrame,
+      fanOn: false,
+      ledOn: false,
+      buzzerOn: false,
+      doMask: 0
+    };
+    scene3d?.updateState({
+      fanOn: false,
+      ledOn: false,
+      buzzerOn: false,
+      doMask: 0
+    });
+    updateHudAndLcd();
   }
 
-  function applyFrameToUi(frame, lcdLines) {
+  function applyFrameToUi(frame, lcdLines, { forceSliderSync = false } = {}) {
+    const prevPm = state.sensors.pm25;
+    const prevCo2 = state.sensors.co2;
+    const prevTemp = state.sensors.temp;
+    const fanOn = frame[F.FAN_SPEED] > 0.5;
+    const ledOn = frame[F.LED_ON] > 0.5;
+    const buzzerOn = frame[F.BUZZER_ON] > 0.5;
+
+    const nowMs = Date.now();
+    const shouldSyncSliders = forceSliderSync || !running || nowMs - lastSliderDomSyncMs >= 50;
+    if (shouldSyncSliders) {
+      lastSliderDomSyncMs = nowMs;
+    }
+
+    const updateFromFrame = (key, rawVal, prevVal) => {
+      if (draggingSensorKey === key || nowMs < dragHoldUntil[key]) return;
+      const nextVal = key === "pm25" || key === "temp" ? Math.round(rawVal * 10) / 10 : Math.round(rawVal);
+      if (key in decreasing) {
+        if (!fanOn) decreasing[key] = false;
+        else if (rawVal < prevVal - 0.08) decreasing[key] = true;
+        else if (rawVal > prevVal + 0.08) decreasing[key] = false;
+      }
+      state.sensors[key] = nextVal;
+      if (shouldSyncSliders) {
+        syncSensorInputs(key, nextVal);
+      }
+    };
+
+    updateFromFrame("pm25", frame[F.PM25], prevPm);
+    updateFromFrame("co2", frame[F.CO2], prevCo2);
+    updateFromFrame("temp", frame[F.TEMP_C], prevTemp);
+    updateFromFrame("humidity", frame[F.HUM_PCT], state.sensors.humidity);
+
+    if (!fanOn) {
+      decreasing.pm25 = false;
+      decreasing.co2 = false;
+      decreasing.temp = false;
+    }
+
+    if (shouldSyncSliders) {
+      for (const k of ["pm25", "co2", "temp"]) {
+        const badge = container.querySelector(`[data-sim-scrub="${k}"]`);
+        if (badge) {
+          badge.hidden = !(fanOn && decreasing[k] && draggingSensorKey !== k);
+        }
+      }
+    }
+
     state.latestFrame = {
       t: frame[F.T],
       pm25: frame[F.PM25],
@@ -452,9 +589,9 @@ export function renderSimulationStudio(container) {
       temp: frame[F.TEMP_C],
       humidity: frame[F.HUM_PCT],
       aqi: frame[F.AQI],
-      fanOn: frame[F.FAN_SPEED] > 0.5,
-      ledOn: frame[F.LED_ON] > 0.5,
-      buzzerOn: frame[F.BUZZER_ON] > 0.5,
+      fanOn,
+      ledOn,
+      buzzerOn,
       diMask: frame[F.DI_MASK],
       doMask: frame[F.DO_MASK],
       aiVolts: [frame[F.AI1_V], frame[F.AI2_V], frame[F.AI3_V]],
@@ -479,7 +616,7 @@ export function renderSimulationStudio(container) {
       lcdLines: state.latestFrame.lcdLines
     });
 
-    maybePlayBuzzer(state.latestFrame.buzzerOn);
+    sirenAudio.setBuzzerActive(state.latestFrame.buzzerOn);
     updateHudAndLcd();
     if (maskChanged) {
       lastRenderedObjMask = nextMask;
@@ -497,7 +634,7 @@ export function renderSimulationStudio(container) {
       const emptyBanner = document.getElementById("scope-empty-banner");
       if (emptyBanner) emptyBanner.style.display = "none";
     }
-    if (running) {
+    if (running && editorSubMode === "blockly") {
       blocklyHandle?.highlightFrame(state.latestFrame);
     }
     updateScrubberRange();
@@ -512,16 +649,33 @@ export function renderSimulationStudio(container) {
       consoleEl.textContent = state.serialLines.join("\n");
       consoleEl.scrollTop = consoleEl.scrollHeight;
     }
+    appendConsoleEntry({ t, kind: "print", text });
   }
 
   async function handleRunnerDone(summary) {
-    running = false;
+    setRunStatus("idle");
+    sirenAudio.setBuzzerActive(false);
     blocklyHandle?.clearHighlights();
+    activePythonLine = null;
+    syncPythonGutterHighlights();
+    for (const [k, v] of Object.entries(state.sensors)) {
+      syncSensorInputs(k, v);
+    }
+    for (const k of ["pm25", "co2", "temp"]) {
+      decreasing[k] = false;
+      const badge = container.querySelector(`[data-sim-scrub="${k}"]`);
+      if (badge) badge.hidden = true;
+    }
     state.latestSummary = summary;
     for (let i = 0; i < (summary?.results?.length || 0); i++) {
       if (summary.results[i].passed) state.objectivesMask |= 1 << i;
     }
     lastRenderedObjMask = state.objectivesMask;
+    appendConsoleEntry({
+      t: summary?.kpis?.durationS ?? state.latestFrame.t ?? 0,
+      kind: "system",
+      text: "Chương trình đã hoàn tất."
+    });
     updatePlaybackControls();
     updateObjectivesSidebar();
     updateTabIndicators();
@@ -620,22 +774,24 @@ export function renderSimulationStudio(container) {
   }
 
   function renderShell() {
+    const audioSt = sirenAudio.getState();
     container.innerHTML = `
       <div class="studio-layout-2col">
         <!-- LEFT PANEL: 3D Station, Playback, LCD+HUD, Environmental Controls, Execution Mode & Mission Progress -->
         <section class="studio-panel-left">
-          <div class="card" style="padding:0.65rem 0.85rem">
-            <div class="row-wrap" style="justify-content:space-between;gap:0.5rem">
-              <div style="min-width:0;flex:1">
-                <div class="row-wrap" style="gap:0.45rem;margin-bottom:0.25rem">
-                  <span class="badge badge-on">Thử thách STEM · Khoa học tự nhiên · Lớp 6–9</span>
-                </div>
-                <h2 style="margin:0 0 0.25rem;font-size:1.02rem" id="studio-mission-title">Trạm quan trắc môi trường – Người bảo vệ không khí sạch</h2>
-                <p style="font-size:0.8rem;color:var(--text-muted);margin:0;line-height:1.45" id="studio-mission-story">
-                  Bụi mịn và khí CO₂ tích tụ trong lớp học không thể nhìn thấy bằng mắt thường. Hãy lập trình trạm thu thập PM2.5, CO₂, nhiệt độ, độ ẩm, hiển thị lên màn hình LCD và tự động điều khiển quạt, đèn, còi khi chất lượng không khí thay đổi.
-                </p>
-              </div>
-            </div>
+          <div class="card" style="padding:0.8rem 1rem">
+            <h2 style="margin:0 0 0.25rem;font-size:1.08rem" id="studio-mission-title">Trạm quan trắc môi trường – Thực hành KHTN</h2>
+            <p style="font-size:0.9rem;color:var(--text-muted);margin:0;line-height:1.5" id="studio-mission-story">
+              Lắp ghép khối lệnh để đọc bụi mịn PM2.5, khí CO₂, nhiệt độ, độ ẩm, hiển thị lên màn hình LCD và tự động bật quạt, đèn, còi khi không khí bị ô nhiễm.
+            </p>
+            ${
+              onboardDismissed
+                ? ""
+                : `<div class="onboard-tip" id="studio-onboard-tip">
+                     <span>${icon("info", { size: 15 })} Mẹo nhanh: Kéo thanh Bụi mịn lên trên 150 rồi bấm <strong>Chạy thử</strong> để xem quạt tự hút bụi và còi hú nhé!</span>
+                     <button type="button" class="btn-icon-ghost" data-action="dismiss-onboard" aria-label="Đã hiểu mẹo hướng dẫn">Đã hiểu</button>
+                   </div>`
+            }
           </div>
 
           <div class="viewport-box studio-viewport" id="studio-3d-stage">
@@ -643,7 +799,7 @@ export function renderSimulationStudio(container) {
               <div class="camera-bar">
                 <button class="cam-btn" type="button" data-cam="overview">${icon("camera", { size: 14 })} <span>Quan sát trạm</span></button>
                 <button class="cam-btn" type="button" data-cam="lcd">${icon("monitor", { size: 14 })} <span>Xem cảm biến &amp; màn hình</span></button>
-                <button class="cam-btn" type="button" data-cam="board">${icon("cpu", { size: 14 })} <span>Bộ não ESP32</span></button>
+                <button class="cam-btn" type="button" data-cam="board">${icon("cpu", { size: 14 })} <span>Mạch điều khiển</span></button>
               </div>
               <span
                 id="studio-aqi-pill"
@@ -662,13 +818,22 @@ export function renderSimulationStudio(container) {
                 data-testid="run-sim-btn"
                 data-running="${running ? "true" : "false"}"
               >
-                ${running ? `${icon("square", { size: 16 })} <span>Dừng mô phỏng</span>` : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`}
+                ${running ? `${icon("square", { size: 16 })} <span>Dừng</span>` : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`}
               </button>
-              <select class="select" style="width:auto;min-height:40px;padding:0.35rem 0.6rem;font-size:0.84rem" id="studio-speed" title="Tốc độ mô phỏng" aria-label="Tốc độ mô phỏng">
+              <button
+                class="btn"
+                type="button"
+                data-action="toggle-pause"
+                data-testid="pause-sim-btn"
+                style="${running && execMode === "worker" && Number(speed) > 0 ? "" : "display:none"}"
+              >
+                ${paused ? `${icon("play", { size: 15 })} <span>Tiếp tục</span>` : `<span>Tạm dừng</span>`}
+              </button>
+              <select class="select" style="width:auto;min-height:40px;padding:0.35rem 0.6rem;font-size:0.88rem" id="studio-speed" title="Tốc độ mô phỏng" aria-label="Tốc độ mô phỏng">
                 <option value="0.5">0.5×</option>
                 <option value="1" selected>1×</option>
                 <option value="2">2×</option>
-                <option value="4">4×</option>
+                <option value="5">5×</option>
                 <option value="0">Tức thì</option>
               </select>
             </div>
@@ -676,21 +841,35 @@ export function renderSimulationStudio(container) {
               <button class="btn" type="button" data-action="pulse-di1">
                 ${icon("circle-dot", { size: 16 })} <span>Đổi trang LCD</span>
               </button>
-              <button
-                class="btn"
-                type="button"
-                data-action="toggle-audio"
-                id="btn-audio-toggle"
-                aria-label="${audioEnabled ? "Tắt âm thanh còi báo động" : "Bật âm thanh còi báo động"}"
-                aria-pressed="${audioEnabled ? "true" : "false"}"
-              >
-                ${icon(audioEnabled ? "volume-2" : "volume-x", { size: 16 })} <span>${audioEnabled ? "Âm còi: Bật" : "Âm còi: Tắt"}</span>
-              </button>
+              <div class="siren-audio-control">
+                <button
+                  class="btn btn-sm"
+                  type="button"
+                  data-action="toggle-audio"
+                  id="btn-audio-toggle"
+                  aria-label="${audioSt.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động"}"
+                  aria-pressed="${!audioSt.muted}"
+                >
+                  ${icon(audioSt.muted ? "volume-x" : "volume-2", { size: 16 })} <span>${audioSt.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>
+                </button>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value="${audioSt.volumePct}"
+                  id="studio-audio-volume"
+                  data-testid="siren-volume-slider"
+                  aria-label="Âm lượng còi báo động"
+                  title="Âm lượng còi báo động"
+                  class="siren-volume-range"
+                />
+              </div>
             </div>
             <div class="row-wrap" id="studio-scrubber-wrap" style="display:none;width:100%;margin-top:0.2rem">
-              <span style="font-size:0.78rem;color:var(--text-muted);font-weight:600">Tiến trình mô phỏng:</span>
+              <span style="font-size:0.82rem;color:var(--text-muted);font-weight:600">Tiến trình mô phỏng:</span>
               <input type="range" id="studio-scrubber" min="0" max="0" value="0" style="flex:1" disabled aria-label="Thanh tua lại mô phỏng" />
-              <span class="mono" id="studio-scrubber-label" style="font-size:0.78rem">0 / 0</span>
+              <span class="mono" id="studio-scrubber-label" style="font-size:0.82rem">0 / 0</span>
             </div>
           </div>
 
@@ -700,17 +879,24 @@ export function renderSimulationStudio(container) {
               <div class="lcd-line">PM:38 CO2:520   </div>
             </div>
             <div class="hud-strip" id="studio-hud">
-              <div class="hud-metric"><div class="hud-label">Lượng bụi mịn</div><div class="hud-val" id="hud-pm25">38.5 µg/m³</div></div>
-              <div class="hud-metric"><div class="hud-label">Lượng khí CO₂</div><div class="hud-val" id="hud-co2">520 ppm</div></div>
-              <div class="hud-metric"><div class="hud-label">Nóng–lạnh / Ẩm</div><div class="hud-val" id="hud-th">27.8°C · 64%</div></div>
-              <div class="hud-metric" title="Quạt (DO1) / Đèn (DO2) / Còi (DO3)"><div class="hud-label">Trạng thái thiết bị</div><div class="hud-val" id="hud-do" title="Quạt (DO1) / Đèn (DO2) / Còi (DO3)">0 / 0 / 0</div></div>
-              <div class="hud-metric"><div class="hud-label">Thời gian mô phỏng</div><div class="hud-val" id="hud-t">0.0 s</div></div>
+              <div class="hud-metric"><div class="hud-label">Bụi mịn</div><div class="hud-val" id="hud-pm25">38.5 µg/m³</div></div>
+              <div class="hud-metric"><div class="hud-label">Khí CO₂</div><div class="hud-val" id="hud-co2">520 ppm</div></div>
+              <div class="hud-metric"><div class="hud-label">Nhiệt / Ẩm</div><div class="hud-val" id="hud-th">27.8°C · 64%</div></div>
+              <div class="hud-metric" title="Quạt / Đèn / Còi">
+                <div class="hud-label">Quạt / Đèn / Còi</div>
+                <div class="hud-val hud-do-chips" id="hud-do" data-do-state="0 / 0 / 0" title="Quạt / Đèn / Còi">
+                  <span class="hud-chip is-off">Quạt TẮT</span>
+                  <span class="hud-chip is-off">Đèn TẮT</span>
+                  <span class="hud-chip is-off">Còi TẮT</span>
+                </div>
+              </div>
+              <div class="hud-metric"><div class="hud-label">Thời gian</div><div class="hud-val" id="hud-t">0.0 s</div></div>
             </div>
           </div>
 
-          <div class="card" style="padding:0.7rem 0.85rem">
-            <div class="card-header" style="margin-bottom:0.35rem;gap:0.45rem;flex-wrap:wrap">
-              <h3 class="card-title" style="font-size:0.9rem;display:inline-flex;align-items:center;gap:0.4rem">
+          <div class="card" style="padding:0.85rem 1rem">
+            <div class="card-header" style="margin-bottom:0.4rem;gap:0.45rem;flex-wrap:wrap">
+              <h3 class="card-title" style="font-size:0.96rem;display:inline-flex;align-items:center;gap:0.4rem">
                 ${icon("wind", { size: 17 })}
                 <span>Thử thay đổi môi trường</span>
               </h3>
@@ -728,10 +914,7 @@ export function renderSimulationStudio(container) {
                 </button>
               </div>
             </div>
-            <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 0.5rem">
-              Thay đổi thông số bên dưới hoặc chọn nhanh một tình huống để xem quạt, đèn và còi phản ứng thế nào!
-            </p>
-            <div class="env-presets row-wrap" style="margin-bottom:0.55rem;gap:0.4rem" role="group" aria-label="Chọn nhanh tình huống môi trường">
+            <div class="env-presets row-wrap" style="margin-bottom:0.6rem;gap:0.4rem" role="group" aria-label="Chọn nhanh tình huống môi trường">
               ${Object.entries(SIM_PRESETS)
                 .map(
                   ([key, p]) => `
@@ -745,69 +928,94 @@ export function renderSimulationStudio(container) {
                 </button>`
                 )
                 .join("")}
+              <button
+                class="btn btn-sm"
+                type="button"
+                data-action="reset-env"
+                data-testid="reset-env-btn"
+                title="Đưa các thông số môi trường về mặc định an toàn"
+              >
+                ${icon("refresh", { size: 14 })} <span>Đặt lại</span>
+              </button>
             </div>
             <div class="stimuli-grid">
               <div class="slider-card">
                 <div class="slider-head">
                   <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("wind", { size: 14 })} PM2.5 (µg/m³)</span>
-                  <input class="input mono" type="number" min="0" max="500" step="0.5" value="${state.manualSensors.pm25}" data-sim-stim-num="pm25" data-testid="stim-num-pm25" aria-label="PM2.5" style="width:82px;padding:0.2rem 0.4rem;font-size:0.82rem" />
+                  <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                    <span class="scrub-indicator" data-sim-scrub="pm25" hidden>↓ đang giảm</span>
+                    <input class="input mono" type="number" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim-num="pm25" data-testid="stim-num-pm25" aria-label="PM2.5" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                  </span>
                 </div>
-                <input type="range" min="0" max="500" step="1" value="${state.manualSensors.pm25}" data-sim-stim="pm25" aria-label="Thanh trượt PM2.5" />
+                <input type="range" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim="pm25" aria-label="Thanh trượt PM2.5" />
               </div>
               <div class="slider-card">
                 <div class="slider-head">
                   <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("cloud", { size: 14 })} CO₂ (ppm)</span>
-                  <input class="input mono" type="number" min="400" max="5000" step="10" value="${state.manualSensors.co2}" data-sim-stim-num="co2" data-testid="stim-num-co2" aria-label="CO2" style="width:82px;padding:0.2rem 0.4rem;font-size:0.82rem" />
+                  <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                    <span class="scrub-indicator" data-sim-scrub="co2" hidden>↓ đang giảm</span>
+                    <input class="input mono" type="number" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim-num="co2" data-testid="stim-num-co2" aria-label="CO2" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                  </span>
                 </div>
-                <input type="range" min="400" max="5000" step="10" value="${state.manualSensors.co2}" data-sim-stim="co2" aria-label="Thanh trượt CO2" />
+                <input type="range" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim="co2" aria-label="Thanh trượt CO2" />
               </div>
               <div class="slider-card">
                 <div class="slider-head">
                   <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("thermometer", { size: 14 })} Nhiệt độ (°C)</span>
-                  <input class="input mono" type="number" min="0" max="50" step="0.5" value="${state.manualSensors.temp}" data-sim-stim-num="temp" data-testid="stim-num-temp" aria-label="Nhiệt độ" style="width:82px;padding:0.2rem 0.4rem;font-size:0.82rem" />
+                  <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                    <span class="scrub-indicator" data-sim-scrub="temp" hidden>↓ đang giảm</span>
+                    <input class="input mono" type="number" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim-num="temp" data-testid="stim-num-temp" aria-label="Nhiệt độ" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                  </span>
                 </div>
-                <input type="range" min="0" max="50" step="0.5" value="${state.manualSensors.temp}" data-sim-stim="temp" aria-label="Thanh trượt Nhiệt độ" />
+                <input type="range" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim="temp" aria-label="Thanh trượt Nhiệt độ" />
               </div>
               <div class="slider-card">
                 <div class="slider-head">
                   <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("droplets", { size: 14 })} Độ ẩm (%)</span>
-                  <input class="input mono" type="number" min="20" max="100" step="1" value="${state.manualSensors.humidity}" data-sim-stim-num="humidity" data-testid="stim-num-humidity" aria-label="Độ ẩm" style="width:82px;padding:0.2rem 0.4rem;font-size:0.82rem" />
+                  <input class="input mono" type="number" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim-num="humidity" data-testid="stim-num-humidity" aria-label="Độ ẩm" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
                 </div>
-                <input type="range" min="20" max="100" step="1" value="${state.manualSensors.humidity}" data-sim-stim="humidity" aria-label="Thanh trượt Độ ẩm" />
+                <input type="range" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim="humidity" aria-label="Thanh trượt Độ ẩm" />
               </div>
             </div>
           </div>
 
-          <div class="card" style="padding:0.75rem 0.85rem">
-            <div class="row-wrap" style="justify-content:space-between;align-items:flex-end;gap:0.65rem;margin-bottom:0.75rem">
-              <div class="field" style="flex:1;min-width:220px">
-                <label>Chế độ chạy</label>
-                <div class="seg-group" role="group" aria-label="Chế độ chạy">
-                  <button
-                    class="seg-btn ${execMode === "worker" ? "active" : ""}"
-                    type="button"
-                    data-exec-mode="worker"
-                    title="Chạy thử trạm mà không cần kết nối thiết bị thật"
-                  >
-                    ${icon("cpu", { size: 15 })} <span>Chế độ mô phỏng</span>
-                  </button>
-                  <button class="seg-btn ${execMode === "live" ? "active" : ""}" type="button" data-exec-mode="live">
-                    ${icon("wifi", { size: 15 })} <span>Kết nối thiết bị thật</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="field" style="flex:1;min-width:210px;${execMode === "live" ? "" : "display:none"}" id="studio-diorama-picker-wrap">
-                <label for="studio-diorama-select">Chọn Trạm 3D kết nối</label>
-                <select class="select" id="studio-diorama-select"></select>
-              </div>
-            </div>
-
+          <div class="card" style="padding:0.85rem 1rem">
             <div id="studio-objectives-summary" style="margin-bottom:0.65rem"></div>
             <div id="studio-objectives" style="display:flex;flex-direction:column;gap:0.42rem"></div>
-            <p class="sim-disclaimer" style="margin:0.55rem 0 0;font-size:0.78rem;line-height:1.45;color:var(--text-muted);background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.45rem 0.65rem">
-              ${escapeHtml(SIM_DISCLAIMER_TEXT)}
-            </p>
+
+            <details class="advanced-run-details" style="margin-top:0.75rem">
+              <summary class="advanced-run-summary">
+                <span>Tuỳ chọn nâng cao: Chạy trên thiết bị thật &amp; Lưu ý</span>
+                ${icon("chevron-down", { size: 15 })}
+              </summary>
+              <div style="margin-top:0.65rem;display:flex;flex-direction:column;gap:0.65rem">
+                <div class="row-wrap" style="justify-content:space-between;align-items:flex-end;gap:0.65rem">
+                  <div class="field" style="flex:1;min-width:210px">
+                    <label>Chế độ chạy</label>
+                    <div class="seg-group" role="group" aria-label="Chế độ chạy">
+                      <button
+                        class="seg-btn ${execMode === "worker" ? "active" : ""}"
+                        type="button"
+                        data-exec-mode="worker"
+                        title="Chạy thử trạm mà không cần kết nối thiết bị thật"
+                      >
+                        ${icon("cpu", { size: 15 })} <span>Chế độ mô phỏng</span>
+                      </button>
+                      <button class="seg-btn ${execMode === "live" ? "active" : ""}" type="button" data-exec-mode="live">
+                        ${icon("wifi", { size: 15 })} <span>Kết nối thiết bị thật</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="field" style="flex:1;min-width:210px;${execMode === "live" ? "" : "display:none"}" id="studio-diorama-picker-wrap">
+                    <label for="studio-diorama-select">Chọn Trạm 3D kết nối</label>
+                    <select class="select" id="studio-diorama-select"></select>
+                  </div>
+                </div>
+                <p class="sim-disclaimer" style="margin:0;font-size:0.82rem;line-height:1.45;color:var(--text-muted)">
+                  ${escapeHtml(SIM_DISCLAIMER_TEXT)}
+                </p>
+              </div>
+            </details>
           </div>
         </section>
 
@@ -904,8 +1112,17 @@ export function renderSimulationStudio(container) {
     setEl("hud-pm25", `${Number(f.pm25).toFixed(1)} µg/m³`);
     setEl("hud-co2", `${Math.round(f.co2)} ppm`);
     setEl("hud-th", `${Number(f.temp).toFixed(1)}°C · ${Math.round(f.humidity)}%`);
-    setEl("hud-do", `${f.fanOn ? 1 : 0} / ${f.ledOn ? 1 : 0} / ${f.buzzerOn ? 1 : 0}`);
     setEl("hud-t", `${Number(f.t).toFixed(1)} s`);
+
+    const doEl = document.getElementById("hud-do");
+    if (doEl) {
+      doEl.dataset.doState = `${f.fanOn ? 1 : 0} / ${f.ledOn ? 1 : 0} / ${f.buzzerOn ? 1 : 0}`;
+      doEl.innerHTML = [
+        `<span class="hud-chip ${f.fanOn ? "is-fan-on" : "is-off"}">Quạt ${f.fanOn ? "BẬT" : "TẮT"}</span>`,
+        `<span class="hud-chip ${f.ledOn ? "is-led-on" : "is-off"}">Đèn ${f.ledOn ? "BẬT" : "TẮT"}</span>`,
+        `<span class="hud-chip ${f.buzzerOn ? "is-buzzer-on" : "is-off"}">Còi ${f.buzzerOn ? "BẬT" : "TẮT"}</span>`
+      ].join("");
+    }
 
     const lcd = document.getElementById("studio-lcd");
     if (lcd) {
@@ -996,15 +1213,42 @@ export function renderSimulationStudio(container) {
   }
 
   function updatePlaybackControls() {
+    const isBusyBurst = running && execMode === "worker" && Number(speed) === 0;
     const runBtn = container.querySelector('[data-testid="run-sim-btn"]');
-    if (!runBtn) return;
-    runBtn.className = `btn ${running ? "btn-danger-solid" : "btn-success"}`;
-    runBtn.dataset.running = running ? "true" : "false";
-    runBtn.innerHTML = running
-      ? `${icon("square", { size: 16 })} <span>Dừng mô phỏng</span>`
-      : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`;
-    // Keep Stop clickable during interactive playback & live mode; only lock during instant burst (speed === 0).
-    runBtn.disabled = running && execMode === "worker" && Number(speed) === 0;
+    if (runBtn) {
+      runBtn.className = `btn ${running ? "btn-danger-solid" : "btn-success"}`;
+      runBtn.dataset.running = running ? "true" : "false";
+      runBtn.dataset.runStatus = runStatus;
+      runBtn.innerHTML = running
+        ? `${icon("square", { size: 16 })} <span>Dừng</span>`
+        : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`;
+      // Keep Stop clickable during interactive playback & live mode; only lock during instant burst (speed === 0).
+      runBtn.disabled = isBusyBurst;
+    }
+
+    const ideRunBtn = container.querySelector('[data-testid="ide-run-toggle-btn"]');
+    if (ideRunBtn) {
+      ideRunBtn.className = `ide-btn-run${running ? " is-running" : ""}`;
+      ideRunBtn.dataset.running = running ? "true" : "false";
+      ideRunBtn.dataset.runStatus = runStatus;
+      ideRunBtn.disabled = isBusyBurst;
+      ideRunBtn.title = running
+        ? "Dừng chương trình (dùng chung đồng hồ mô phỏng)"
+        : "Chạy chương trình (dùng chung đồng hồ mô phỏng)";
+      ideRunBtn.innerHTML = running
+        ? `${icon("square", { size: 13 })} <span>Dừng</span>`
+        : `${icon("play", { size: 13 })} <span>Chạy</span>`;
+    }
+
+    const pauseBtn = container.querySelector('[data-action="toggle-pause"]');
+    if (pauseBtn) {
+      const showPause = running && execMode === "worker" && Number(speed) > 0;
+      pauseBtn.style.display = showPause ? "" : "none";
+      pauseBtn.setAttribute("aria-pressed", paused ? "true" : "false");
+      pauseBtn.innerHTML = paused
+        ? `${icon("play", { size: 15 })} <span>Tiếp tục</span>`
+        : `<span>Tạm dừng</span>`;
+    }
   }
 
   function updateScrubberRange() {
@@ -1085,24 +1329,24 @@ export function renderSimulationStudio(container) {
 
         <div class="board-diagram" aria-label="Sơ đồ chân ESP32 8DI/8DO/4AI">
           <div class="row-wrap" style="justify-content:space-between;gap:0.4rem">
-            <strong style="font-size:0.875rem;display:inline-flex;align-items:center;gap:0.35rem;color:#f8fafc">
+            <strong style="font-size:0.9rem;display:inline-flex;align-items:center;gap:0.35rem;color:var(--text)">
               ${icon("cpu", { size: 16 })}
-              <span>Sơ đồ chân ESP32 8DI/8DO/4AI</span>
+              <span>Sơ đồ chân mạch điều khiển</span>
             </strong>
             <span class="badge badge-waiting">
               Đang chọn: ${escapeHtml(SLOT_SHORT_LABELS[activeSlotObj.key] || activeSlotObj.label)} (${escapeHtml(state.wiring[activeSlotObj.key] || "—")})
             </span>
           </div>
-          <p style="font-size:0.8rem;color:#cbd5e1;margin:0">
+          <p style="font-size:0.84rem;color:var(--text-muted);margin:0">
             Chọn thiết bị bên dưới hoặc kéo thả thiết bị lên các chân được tô sáng để gán cổng.
           </p>
           <div class="board-grid">
             <div class="board-bank">
-              <div style="font-size:0.75rem;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.03em">Cổng vào &amp; Bus</div>
+              <div style="font-size:0.78rem;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:0.03em">Cổng vào &amp; Bus</div>
               ${LEFT_BOARD_PINS.map((pin) => renderBoardPinButton(pin, activeSlotObj)).join("")}
             </div>
             <div class="board-bank">
-              <div style="font-size:0.75rem;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.03em">Cổng ra Relay (DO1–DO8)</div>
+              <div style="font-size:0.78rem;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:0.03em">Cổng ra thiết bị</div>
               ${RIGHT_BOARD_PINS.map((pin) => renderBoardPinButton(pin, activeSlotObj)).join("")}
             </div>
           </div>
@@ -1248,7 +1492,14 @@ export function renderSimulationStudio(container) {
   let blocklyDirty = false;
 
   function applyBlocklyUpdate(payload = {}, markDirty = true) {
-    if (markDirty) blocklyDirty = true;
+    if (markDirty) {
+      blocklyDirty = true;
+      if (state.pythonDetached) {
+        state.pythonDetached = false;
+        container.querySelector('[data-testid="python-detached-banner"]')?.remove();
+      }
+      errorPythonLine = null;
+    }
     if (payload.thresholds) {
       state.thresholds = { ...DEFAULT_THRESHOLDS, ...payload.thresholds };
       state.lcdGreeting = state.thresholds.lcdLine1 || "Tram Quan Trac";
@@ -1256,8 +1507,11 @@ export function renderSimulationStudio(container) {
     if (payload.blocks) {
       state.blocks = { ...DEFAULT_STARTER_BLOCKS, ...payload.blocks };
     }
-    if (typeof payload.pythonCode === "string") {
+    if (typeof payload.pythonCode === "string" && !state.pythonDetached) {
       state.pythonCode = payload.pythonCode;
+    }
+    if (typeof payload.executablePython === "string" && !state.pythonDetached) {
+      state.executablePython = payload.executablePython;
     }
     state.thresholdErrors = Array.isArray(payload.errors) ? payload.errors : [];
     if (payload.blocklyState) {
@@ -1267,19 +1521,363 @@ export function renderSimulationStudio(container) {
     oscilloscope.setThresholds(state.thresholds);
 
     if (!running) {
-      const m = state.manualSensors;
+      const m = state.sensors;
       state.latestFrame.lcdLines = formatLcd1602Lines({
         lcdGreeting: state.lcdGreeting,
         pm25: state.latestFrame.pm25 ?? m.pm25,
         co2: state.latestFrame.co2 ?? m.co2,
         temp: state.latestFrame.temp ?? m.temp,
-        humidity: state.latestFrame.humidity ?? m.humidity
+        humidity: state.latestFrame.humidity ?? m.humidity,
+        page: idleLcdPage
       });
       scene3d?.updateState({ lcdLines: state.latestFrame.lcdLines });
       updateHudAndLcd();
+    } else if (markDirty) {
+      scheduleHotReloadRunningProgram(180);
     }
 
     updateTabIndicators();
+  }
+
+  function cancelHotReloadTimer() {
+    if (hotReloadTimer !== null) {
+      clearTimeout(hotReloadTimer);
+      hotReloadTimer = null;
+    }
+  }
+
+  function scheduleHotReloadRunningProgram(delayMs = 180) {
+    cancelHotReloadTimer();
+    if (!running || execMode !== "worker") return;
+    hotReloadTimer = setTimeout(() => {
+      hotReloadTimer = null;
+      if (!running || execMode !== "worker") return;
+      errorPythonLine = null;
+      activePythonLine = null;
+      blocklyHandle?.clearHighlights();
+      syncPythonGutterHighlights();
+      appendConsoleEntry({
+        t: state.latestFrame.t ?? 0,
+        kind: "system",
+        text: "Đã cập nhật chương trình đang chạy."
+      });
+      workerRunner.start({
+        source: getCurrentProgramSource({ clean: false }),
+        cfg: {
+          lcdGreeting: state.lcdGreeting,
+          wiring: state.wiring,
+          envMode: state.envMode,
+          manualScrub: true,
+          initialValues: { ...state.sensors }
+        },
+        speed,
+        traceLines: editorSubMode === "python" || state.pythonDetached
+      });
+    }, delayMs);
+  }
+
+  function renderLineNumbersHtml(code = "") {
+    const count = Math.max(1, String(code).split("\n").length);
+    const rows = [];
+    for (let i = 1; i <= count; i++) {
+      const activeCls = i === activePythonLine ? " is-active" : "";
+      const errCls = i === errorPythonLine ? " is-error" : "";
+      rows.push(`<div class="ide-ln${activeCls}${errCls}" data-ln="${i}">${i}</div>`);
+    }
+    return rows.join("");
+  }
+
+  function updatePythonLineNumbers(code = state.pythonCode) {
+    const gutter = document.getElementById("python-line-numbers");
+    if (gutter) {
+      gutter.innerHTML = renderLineNumbersHtml(code);
+    }
+  }
+
+  function syncPythonGutterHighlights() {
+    const gutter = document.getElementById("python-line-numbers");
+    if (!gutter) return;
+    for (const el of gutter.querySelectorAll(".ide-ln")) {
+      const ln = Number(el.dataset.ln);
+      el.classList.toggle("is-active", ln === activePythonLine);
+      el.classList.toggle("is-error", ln === errorPythonLine);
+    }
+  }
+
+  function bindPythonEditorSync() {
+    const ta = document.getElementById("python-code-textarea");
+    const gutter = document.getElementById("python-line-numbers");
+    if (!ta || !gutter) return;
+    gutter.scrollTop = ta.scrollTop;
+    ta.addEventListener("scroll", () => {
+      gutter.scrollTop = ta.scrollTop;
+    });
+  }
+
+  function getCurrentProgramSource({ clean = false } = {}) {
+    if (editorSubMode === "python" || state.pythonDetached) {
+      return state.pythonCode;
+    }
+    if (blocklyHandle) {
+      return clean ? blocklyHandle.getCleanPython() : blocklyHandle.getExecutablePython();
+    }
+    return clean ? state.pythonCode : state.executablePython || state.pythonCode;
+  }
+
+  function formatConsoleEntryHtml(entry) {
+    const ts = `[${Number(entry.t ?? 0).toFixed(1)}s]`;
+    if (entry.kind === "error" && (entry.lineNo || entry.blockId)) {
+      return `
+        <button
+          type="button"
+          class="console-row is-error is-clickable"
+          data-jump-line="${entry.lineNo ?? ""}"
+          data-jump-block="${escapeHtml(entry.blockId ?? "")}"
+          title="Bấm để nhảy tới vị trí lỗi trong code"
+        >
+          <span class="console-ts mono">${ts}</span>
+          <span class="console-msg">${escapeHtml(entry.text)}</span>
+          <span class="console-jump">Đi tới →</span>
+        </button>`;
+    }
+    return `
+      <div class="console-row is-${escapeHtml(entry.kind || "system")}">
+        <span class="console-ts mono">${ts}</span>
+        <span class="console-msg">${escapeHtml(entry.text)}</span>
+      </div>`;
+  }
+
+  function renderConsoleDrawer() {
+    const drawer = document.getElementById("studio-console-drawer");
+    if (!drawer) return;
+    const shell = document.getElementById("studio-ide-shell");
+    if (shell) {
+      shell.classList.toggle("is-console-collapsed", !consoleOpen);
+    }
+    drawer.dataset.open = consoleOpen ? "true" : "false";
+
+    const badgeText =
+      !consoleOpen && consoleUnread > 0
+        ? `${consoleUnread} mục mới`
+        : `${consoleEntries.length} mục`;
+
+    const bodyHtml = consoleOpen
+      ? `<div class="ide-console-body" id="console-log-list" data-testid="console-log-list">
+          ${
+            consoleEntries.length === 0
+              ? `<div class="console-empty">Chưa có nhật ký — bấm <strong>Chạy</strong> để xem lệnh <code>print()</code>, trạng thái Quạt/Đèn/Còi và lỗi nếu có.</div>`
+              : consoleEntries.map((entry) => formatConsoleEntryHtml(entry)).join("")
+          }
+        </div>`
+      : "";
+
+    drawer.innerHTML = `
+      <div class="ide-console-header">
+        <button
+          type="button"
+          class="ide-console-toggle"
+          data-action="toggle-console-drawer"
+          data-testid="toggle-console-btn"
+          aria-expanded="${consoleOpen ? "true" : "false"}"
+        >
+          ${icon("terminal", { size: 13 })}
+          <span>Console</span>
+          <span class="ide-console-badge${!consoleOpen && consoleUnread > 0 ? " is-unread" : ""}" data-testid="console-badge">${escapeHtml(badgeText)}</span>
+          ${icon(consoleOpen ? "chevron-down" : "maximize", { size: 12 })}
+        </button>
+        <div class="ide-console-actions">
+          <button
+            type="button"
+            class="ide-console-clear"
+            data-action="clear-console"
+            data-testid="clear-console-btn"
+            title="Xoá toàn bộ nội dung Console"
+          >Xoá</button>
+        </div>
+      </div>
+      ${bodyHtml}
+    `;
+
+    if (consoleOpen) {
+      const listEl = document.getElementById("console-log-list");
+      if (listEl) {
+        listEl.scrollTop = listEl.scrollHeight;
+      }
+    }
+  }
+
+  function appendConsoleEntry({ t = 0, kind = "system", text = "", lineNo = null, blockId = null }) {
+    const cleanText = String(text ?? "").trim();
+    if (!cleanText) return;
+    const entry = {
+      id: nextConsoleId++,
+      t: Number.isFinite(Number(t)) ? Number(t) : 0,
+      kind,
+      text: cleanText,
+      lineNo: Number.isInteger(lineNo) && lineNo > 0 ? lineNo : null,
+      blockId: blockId || null
+    };
+    consoleEntries.push(entry);
+    if (consoleEntries.length > 500) {
+      consoleEntries.shift();
+    }
+
+    if (kind === "error") {
+      consoleOpen = true;
+      consoleUnread = 0;
+    } else if (!consoleOpen) {
+      consoleUnread++;
+    }
+
+    const drawer = document.getElementById("studio-console-drawer");
+    if (!drawer) return;
+
+    // Fast path: if drawer is open and list already mounted, append DOM row cleanly
+    const listEl = document.getElementById("console-log-list");
+    if (consoleOpen && listEl) {
+      listEl.querySelector(".console-empty")?.remove();
+      listEl.insertAdjacentHTML("beforeend", formatConsoleEntryHtml(entry));
+      while (listEl.children.length > 500) {
+        listEl.firstElementChild?.remove();
+      }
+      listEl.scrollTop = listEl.scrollHeight;
+      const badgeEl = drawer.querySelector('[data-testid="console-badge"]');
+      if (badgeEl) {
+        badgeEl.textContent = `${consoleEntries.length} mục`;
+        badgeEl.classList.remove("is-unread");
+      }
+      const shell = document.getElementById("studio-ide-shell");
+      if (shell?.classList.contains("is-console-collapsed")) {
+        shell.classList.remove("is-console-collapsed");
+        drawer.dataset.open = "true";
+        requestAnimationFrame(() => blocklyHandle?.resize());
+      }
+      return;
+    }
+
+    renderConsoleDrawer();
+    if (consoleOpen) {
+      requestAnimationFrame(() => blocklyHandle?.resize());
+    }
+  }
+
+  function jumpToCodeLocation({ lineNo = null, blockId = "" }) {
+    if (blockId && editorSubMode === "blockly" && !state.pythonDetached && (!lineNo || !errorPythonLine)) {
+      if (blocklyHandle?.focusBlock(blockId)) return;
+    }
+
+    const targetLine = Number(lineNo) > 0 ? Number(lineNo) : 1;
+    errorPythonLine = targetLine;
+    if (editorSubMode !== "python") {
+      editorSubMode = "python";
+      renderRightTabBody();
+    }
+
+    const ta = document.getElementById("python-code-textarea");
+    if (ta) {
+      const lines = String(ta.value || "").split("\n");
+      const clampedIdx = Math.max(0, Math.min(lines.length - 1, targetLine - 1));
+      let startOffset = 0;
+      for (let i = 0; i < clampedIdx; i++) {
+        startOffset += lines[i].length + 1;
+      }
+      const endOffset = startOffset + lines[clampedIdx].length;
+      ta.focus();
+      ta.setSelectionRange(startOffset, endOffset);
+      const approxLineHeight = 21;
+      ta.scrollTop = Math.max(0, clampedIdx * approxLineHeight - ta.clientHeight / 3);
+      const gutter = document.getElementById("python-line-numbers");
+      if (gutter) gutter.scrollTop = ta.scrollTop;
+      syncPythonGutterHighlights();
+      updatePythonCodeExplainerForLine(clampedIdx + 1);
+    }
+  }
+
+  async function submitProgram() {
+    sirenAudio.unlock();
+    const wiringCheck = validateWiring(state.wiring);
+    if (!wiringCheck.valid) {
+      activeTab = "wiring";
+      renderRightTabBody();
+      showToast("Vui lòng xử lý xung đột cổng đấu nối trước khi nộp bài.", "error");
+      return;
+    }
+
+    const source = getCurrentProgramSource({ clean: true });
+    let errText = null;
+    let errMeta = {};
+    const observedEvents = [];
+
+    const summary = await runStudentProgram({
+      source,
+      cfg: {
+        lcdGreeting: state.lcdGreeting,
+        wiring: state.wiring,
+        envMode: "auto",
+        manualScrub: true
+      },
+      getSpeed: () => 0,
+      maxLoopSteps: 40000,
+      onEvent: (ev) => {
+        if (ev) observedEvents.push(ev);
+      },
+      onError: (msg, meta) => {
+        errText = msg;
+        errMeta = meta || {};
+      }
+    });
+
+    if (errText || !summary) {
+      appendConsoleEntry({
+        t: 0,
+        kind: "error",
+        text: errText || "Chương trình bị lỗi khi chấm bài.",
+        lineNo: errMeta?.lineNo ?? null,
+        blockId: errMeta?.blockId ?? null
+      });
+      showToast(errText || "Nộp bài thất bại — xem chi tiết trong Console.", "error");
+      return;
+    }
+
+    state.latestSummary = summary;
+    for (let i = 0; i < (summary.results?.length || 0); i++) {
+      if (summary.results[i].passed) state.objectivesMask |= 1 << i;
+    }
+    lastRenderedObjMask = state.objectivesMask;
+    updateObjectivesSidebar();
+    updateTabIndicators();
+    if (activeTab === "grading") renderRightTabBody();
+
+    const passedCount = summary.results?.filter((r) => r.passed).length || 0;
+    appendConsoleEntry({
+      t: summary.kpis?.durationS ?? 60,
+      kind: summary.passed ? "device" : "warn",
+      text: `Nộp bài: ${summary.score}/100 điểm (${passedCount}/4 nhiệm vụ từ ${observedEvents.length} sự kiện thiết bị).`
+    });
+
+    if (scenario?.id) {
+      try {
+        await catalogApi.createRun(scenario.id, {
+          dioramaId: targetDioramaId || null,
+          source: "SIMULATION",
+          passed: summary.passed,
+          score: summary.score,
+          result: { objectives: summary.results, kpis: summary.kpis }
+        });
+        const runsRes = await catalogApi.listRuns(scenario.id);
+        runsHistory = runsRes.data || [];
+        if (activeTab === "grading") renderRightTabBody();
+      } catch {
+        // non-fatal if offline
+      }
+    }
+
+    showToast(
+      summary.passed
+        ? `Nộp bài thành công! Điểm: ${summary.score}/100 (Đạt 4/4 nhiệm vụ).`
+        : `Đã chấm bài: ${summary.score}/100 điểm (${passedCount}/4 nhiệm vụ đạt) — xem gợi ý ở tab Kết quả.`,
+      summary.passed ? "success" : "warn"
+    );
   }
 
   async function sendLcdGreetingToStation(overrideLine1) {
@@ -1319,24 +1917,80 @@ export function renderSimulationStudio(container) {
     if (activeTab === "wiring") {
       body.innerHTML = renderWiringTabBody();
     } else if (activeTab === "code") {
+      const isPython = editorSubMode === "python";
+      const detachedNoticeHtml = state.pythonDetached
+        ? `<div class="alert alert-warn" data-testid="python-detached-banner" style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin:0">
+             <span>${isPython ? "Bạn đang tự sửa mã Python nên mã đã tách khỏi khối kéo thả. Khi chạy sẽ dùng đoạn mã dưới đây." : "Bạn đã chỉnh sửa thủ công mã Python trước đó. Bấm Đồng bộ hoặc chỉnh sửa một khối bên dưới để dùng khối Scratch."}</span>
+             <button type="button" class="btn btn-sm" data-action="sync-blocks-to-python" data-testid="sync-blocks-btn">
+               ${icon("refresh", { size: 14 })} <span>Đồng bộ lại từ khối</span>
+             </button>
+           </div>`
+        : "";
+
+      const currentTheme = getTheme();
+      const isBusyBurst = running && execMode === "worker" && Number(speed) === 0;
       body.innerHTML = `
-        <div style="display:flex;flex-direction:column;gap:0.55rem">
-          <div class="row-wrap" style="justify-content:space-between;align-items:center">
-            <div class="seg-group" role="group" aria-label="Chế độ soạn thảo">
-              <button class="seg-btn ${editorSubMode === "blockly" ? "active" : ""}" type="button" data-code-mode="blockly">
-                ${icon("blocks", { size: 15 })} <span>Blockly · Người mới</span>
+        <div class="ide-shell ${currentTheme === "dark" ? "ide-theme-dark" : "ide-theme-light"}${consoleOpen ? "" : " is-console-collapsed"}" id="studio-ide-shell">
+          <div class="ide-toolbar">
+            <div class="ide-toolbar-left">
+              <div class="ide-seg" role="tablist" aria-label="Chế độ lập trình">
+                <button
+                  class="ide-seg-btn${!isPython ? " active" : ""}"
+                  type="button"
+                  role="tab"
+                  aria-selected="${!isPython ? "true" : "false"}"
+                  data-code-mode="blockly"
+                  data-testid="code-mode-blockly"
+                >
+                  ${icon("blocks", { size: 13 })}
+                  <span>Khối</span>
+                </button>
+                <button
+                  class="ide-seg-btn${isPython ? " active" : ""}"
+                  type="button"
+                  role="tab"
+                  aria-selected="${isPython ? "true" : "false"}"
+                  data-code-mode="python"
+                  data-testid="toggle-python-mode-btn"
+                >
+                  ${icon("code", { size: 13 })}
+                  <span>Python</span>
+                </button>
+              </div>
+            </div>
+            <div class="ide-toolbar-right">
+              <button
+                class="ide-btn-run${running ? " is-running" : ""}"
+                type="button"
+                data-action="toggle-run"
+                data-testid="ide-run-toggle-btn"
+                data-running="${running ? "true" : "false"}"
+                data-run-status="${runStatus}"
+                ${isBusyBurst ? "disabled" : ""}
+                title="${running ? "Dừng chương trình (dùng chung đồng hồ mô phỏng)" : "Chạy chương trình (dùng chung đồng hồ mô phỏng)"}"
+              >
+                ${running ? `${icon("square", { size: 13 })} <span>Dừng</span>` : `${icon("play", { size: 13 })} <span>Chạy</span>`}
               </button>
-              <button class="seg-btn ${editorSubMode === "python" ? "active" : ""}" type="button" data-code-mode="python">
-                ${icon("code", { size: 15 })} <span>Python · Nâng cao</span>
+              <button
+                class="ide-btn-submit"
+                type="button"
+                data-action="submit-program"
+                data-testid="ide-submit-btn"
+                title="Chấm điểm 4 nhiệm vụ thực hành theo hành vi mô phỏng và lưu kết quả"
+              >
+                ${icon("send", { size: 13 })} <span>Nộp bài</span>
               </button>
             </div>
           </div>
 
-          <div id="code-editor-pane"></div>
+          ${detachedNoticeHtml}
+          <div id="code-editor-pane" class="ide-editor-pane"></div>
+          <div class="ide-console" id="studio-console-drawer" data-testid="code-console-drawer" data-open="${consoleOpen ? "true" : "false"}"></div>
         </div>
       `;
+
       const pane = document.getElementById("code-editor-pane");
-      if (editorSubMode === "blockly") {
+      if (!isPython) {
         let initialLoadDone = false;
         blocklyHandle = mountBlocklyEditor(pane, {
           state,
@@ -1348,26 +2002,26 @@ export function renderSimulationStudio(container) {
         });
       } else {
         pane.innerHTML = `
-          <div style="display:flex;flex-direction:column;gap:0.6rem">
-            <textarea class="code-editor" id="python-code-textarea" data-testid="python-editor" spellcheck="false" aria-label="Trình soạn thảo mã Python">${escapeHtml(state.pythonCode)}</textarea>
+          <div class="ide-python-block">
+            <div class="ide-python-wrap">
+              <div class="ide-line-numbers" id="python-line-numbers" aria-hidden="true">${renderLineNumbersHtml(state.pythonCode)}</div>
+              <textarea class="code-editor ide-python-textarea" id="python-code-textarea" data-testid="python-editor" spellcheck="false" wrap="off" aria-label="Trình soạn thảo mã Python">${escapeHtml(state.pythonCode)}</textarea>
+            </div>
             <div
               class="code-explainer"
               id="python-code-explainer"
               data-testid="code-explainer"
               aria-live="polite"
-              style="background:var(--surface-alt);border:1px solid var(--border);border-left:4px solid var(--primary);border-radius:var(--radius-sm);padding:0.65rem 0.85rem;font-size:0.875rem;color:var(--text)"
             >
-              <div style="display:flex;align-items:center;gap:0.4rem;font-weight:700;margin-bottom:0.25rem;color:var(--primary)">
-                ${icon("info", { size: 16 })}
-                <span>Giải thích đoạn code</span>
-              </div>
-              <div class="code-explainer-body" style="color:var(--text-muted);line-height:1.5">
-                Nhấn vào bất kỳ dòng lệnh Python nào ở trên để xem giải thích từng bước bằng tiếng Việt dễ hiểu.
-              </div>
+              <span class="ide-exp-label">${icon("info", { size: 14 })} Giải thích:</span>
+              <span class="code-explainer-body">Nhấn vào một dòng code ở trên hoặc bấm Chạy để xem giải thích từng bước.</span>
             </div>
           </div>
         `;
+        bindPythonEditorSync();
       }
+
+      renderConsoleDrawer();
     } else if (activeTab === "charts") {
       const activeFilter = CHART_FILTERS.find((f) => f.id === chartFilter) || CHART_FILTERS[0];
       const isFocus = activeFilter.id !== "all";
@@ -1389,7 +2043,7 @@ export function renderSimulationStudio(container) {
             </div>
             <span class="chart-readonly-note">
               ${icon("info", { size: 13 })}
-              <span>Ngưỡng vẽ tự động — chỉnh ngưỡng trực tiếp ở tab Lập trình</span>
+              <span>Các đường ngưỡng tự động cập nhật theo khối lệnh</span>
             </span>
           </div>
 
@@ -1399,7 +2053,7 @@ export function renderSimulationStudio(container) {
             style="${hasData ? "display:none" : ""}"
           >
             ${icon("activity", { size: 16 })}
-            <span>Nhấn <strong>Chạy thử chương trình</strong> để ghi dạng sóng thời gian thực trên cả 4 kênh.</span>
+            <span>Bấm <strong>Chạy thử</strong> để xem biểu đồ nhé!</span>
           </div>
 
           <div class="scope-grid${isFocus ? " is-focus" : ""}">
@@ -1416,15 +2070,15 @@ export function renderSimulationStudio(container) {
 
           <div>
             <div class="row-wrap" style="justify-content:space-between;margin-bottom:0.3rem">
-              <strong style="font-size:0.84rem;display:inline-flex;align-items:center;gap:0.35rem">
+              <strong style="font-size:0.88rem;display:inline-flex;align-items:center;gap:0.35rem">
                 ${icon("monitor", { size: 15 })}
-                <span>Serial Console (print)</span>
+                <span>Nhật ký chương trình</span>
               </strong>
               <button class="btn btn-sm" type="button" data-action="clear-serial">
-                ${icon("trash", { size: 14 })} <span>Xoá log</span>
+                ${icon("trash", { size: 14 })} <span>Xoá nhật ký</span>
               </button>
             </div>
-            <div class="serial-console" id="studio-serial" data-testid="serial-console">${escapeHtml(state.serialLines.join("\n") || "Sẵn sàng chạy chương trình Python...")}</div>
+            <div class="serial-console" id="studio-serial" data-testid="serial-console">${escapeHtml(state.serialLines.join("\n") || "Sẵn sàng ghi lại nhật ký khi chạy chương trình...")}</div>
           </div>
         </div>
       `;
@@ -1454,40 +2108,120 @@ export function renderSimulationStudio(container) {
     }
   }
 
-  function updatePythonCodeExplainer(textarea) {
+  function updatePythonCodeExplainerForLine(lineNumber) {
     const box = document.getElementById("python-code-explainer");
-    if (!box || !textarea) return;
-    const { lineNumber, lineText } = getTextareaCursorLine(textarea);
+    if (!box) return;
+    const lines = String(state.pythonCode || "").split("\n");
+    const clamped = Math.max(1, Math.min(lines.length, Number(lineNumber) || 1));
+    const lineText = lines[clamped - 1] ?? "";
     const explanation = explainPythonLine(lineText);
     const preview = lineText.trim() || "(dòng trống)";
     box.innerHTML = `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.3rem">
-        <span style="display:inline-flex;align-items:center;gap:0.4rem;font-weight:700;color:var(--primary)">
-          ${icon("info", { size: 16 })}
-          <span>Giải thích đoạn code · Dòng ${lineNumber}</span>
-        </span>
-        <code class="mono" style="background:var(--dark-bg);color:#e2e8f0;padding:0.15rem 0.5rem;border-radius:6px;font-size:0.8rem;max-width:100%;overflow-x:auto">${escapeHtml(preview)}</code>
-      </div>
-      <div class="code-explainer-body" style="color:var(--text);line-height:1.5">
-        ${escapeHtml(explanation)}
-      </div>
+      <span class="ide-exp-label">${icon("info", { size: 14 })} Dòng ${clamped}:</span>
+      <span class="code-explainer-body">${escapeHtml(explanation)}</span>
+      <code class="mono ide-exp-code">${escapeHtml(preview)}</code>
     `;
   }
 
-  async function applyAllManualSensors(nextValues, presetKey = "") {
+  function updatePythonCodeExplainer(textarea) {
+    if (!textarea) return;
+    const { lineNumber } = getTextareaCursorLine(textarea);
+    updatePythonCodeExplainerForLine(lineNumber);
+  }
+
+  function cancelPresetAnimation() {
+    if (presetAnimRaf !== null) {
+      cancelAnimationFrame(presetAnimRaf);
+      presetAnimRaf = null;
+    }
+    if (presetAnimResolve) {
+      const res = presetAnimResolve;
+      presetAnimResolve = null;
+      res();
+    }
+  }
+
+  function animateEnvTo(targetValues, { durationMs = 450, presetKey = "" } = {}) {
+    cancelPresetAnimation();
     activePreset = presetKey;
-    state.manualSensors = { ...nextValues };
     state.envMode = "manual";
+    decreasing.pm25 = false;
+    decreasing.co2 = false;
+    decreasing.temp = false;
+    for (const k of ["pm25", "co2", "temp"]) {
+      const badge = container.querySelector(`[data-sim-scrub="${k}"]`);
+      if (badge) badge.hidden = true;
+    }
     updateEnvModeButtons();
     updatePresetButtons();
-    for (const [k, v] of Object.entries(state.manualSensors)) {
+
+    const startVals = { ...state.sensors };
+    const endVals = { ...state.sensors, ...targetValues };
+    const t0 = performance.now();
+
+    return new Promise((resolve) => {
+      presetAnimResolve = resolve;
+      const stepFrame = (now) => {
+        const progress = durationMs > 0 ? Math.min(1, (now - t0) / durationMs) : 1;
+        const eased = 1 - Math.pow(1 - progress, 3);
+        const cur = {
+          pm25: Math.round((startVals.pm25 + (endVals.pm25 - startVals.pm25) * eased) * 10) / 10,
+          co2: Math.round(startVals.co2 + (endVals.co2 - startVals.co2) * eased),
+          temp: Math.round((startVals.temp + (endVals.temp - startVals.temp) * eased) * 10) / 10,
+          humidity: Math.round(startVals.humidity + (endVals.humidity - startVals.humidity) * eased)
+        };
+        Object.assign(state.sensors, cur);
+        const holdUntil = Date.now() + 400;
+        for (const k of Object.keys(dragHoldUntil)) dragHoldUntil[k] = holdUntil;
+        for (const [k, v] of Object.entries(cur)) {
+          syncSensorInputs(k, v);
+        }
+        if (running) {
+          if (execMode === "worker") {
+            workerRunner.injectStimuli({ envMode: "manual", ...cur });
+          } else if (progress >= 1) {
+            void liveRunner?.injectStimuli({ ...cur });
+          }
+        } else {
+          syncIdlePreviewFromManual();
+        }
+
+        if (progress < 1) {
+          presetAnimRaf = requestAnimationFrame(stepFrame);
+        } else {
+          presetAnimRaf = null;
+          if (presetAnimResolve === resolve) presetAnimResolve = null;
+          resolve();
+        }
+      };
+      presetAnimRaf = requestAnimationFrame(stepFrame);
+    });
+  }
+
+  async function applyAllManualSensors(nextValues, presetKey = "") {
+    cancelPresetAnimation();
+    activePreset = presetKey;
+    Object.assign(state.sensors, nextValues);
+    state.envMode = "manual";
+    decreasing.pm25 = false;
+    decreasing.co2 = false;
+    decreasing.temp = false;
+    const holdUntil = Date.now() + 500;
+    for (const k of Object.keys(dragHoldUntil)) dragHoldUntil[k] = holdUntil;
+    for (const k of ["pm25", "co2", "temp"]) {
+      const badge = container.querySelector(`[data-sim-scrub="${k}"]`);
+      if (badge) badge.hidden = true;
+    }
+    updateEnvModeButtons();
+    updatePresetButtons();
+    for (const [k, v] of Object.entries(state.sensors)) {
       syncSensorInputs(k, v);
     }
     if (running) {
       if (execMode === "worker") {
-        workerRunner.injectStimuli({ envMode: "manual", ...state.manualSensors });
+        workerRunner.injectStimuli({ envMode: "manual", ...state.sensors });
       } else {
-        await liveRunner?.injectStimuli({ ...state.manualSensors });
+        await liveRunner?.injectStimuli({ ...state.sensors });
       }
     } else {
       syncIdlePreviewFromManual();
@@ -1497,12 +2231,16 @@ export function renderSimulationStudio(container) {
   function syncSensorInputs(key, val) {
     const rangeEl = container.querySelector(`input[data-sim-stim="${key}"]`);
     const numEl = container.querySelector(`input[data-sim-stim-num="${key}"]`);
-    if (rangeEl && document.activeElement !== rangeEl) rangeEl.value = String(val);
-    if (numEl && document.activeElement !== numEl) numEl.value = String(val);
+    if (rangeEl && draggingSensorKey !== key) {
+      rangeEl.value = String(val);
+    }
+    if (numEl && document.activeElement !== numEl) {
+      numEl.value = String(val);
+    }
   }
 
   function syncIdlePreviewFromManual() {
-    const m = state.manualSensors;
+    const m = state.sensors;
     const aqi = computeAqi(m.pm25, m.co2).score;
     state.latestFrame = {
       ...state.latestFrame,
@@ -1521,7 +2259,8 @@ export function renderSimulationStudio(container) {
         pm25: m.pm25,
         co2: m.co2,
         temp: m.temp,
-        humidity: m.humidity
+        humidity: m.humidity,
+        page: idleLcdPage
       })
     };
     scene3d?.updateState({
@@ -1541,17 +2280,27 @@ export function renderSimulationStudio(container) {
     if (!bounds || String(rawVal).trim() === "") return;
     const parsed = Number(rawVal);
     if (!Number.isFinite(parsed)) return;
+    cancelPresetAnimation();
     const val = Math.min(bounds[1], Math.max(bounds[0], parsed));
     activePreset = "";
-    state.manualSensors[key] = val;
+    state.sensors[key] = val;
     state.envMode = "manual";
+    decreasing[key] = false;
+    dragHoldUntil[key] = Date.now() + 450;
+    const badge = container.querySelector(`[data-sim-scrub="${key}"]`);
+    if (badge) badge.hidden = true;
     updateEnvModeButtons();
     updatePresetButtons();
     syncSensorInputs(key, val);
 
     if (running) {
       if (execMode === "worker") {
-        workerRunner.injectStimuli({ envMode: "manual", [key]: val });
+        workerRunner.injectStimuli({
+          envMode: "manual",
+          [key]: val,
+          draggingKey: draggingSensorKey === key ? key : undefined,
+          dragging: draggingSensorKey === key
+        });
       } else {
         liveRunner?.injectStimuli({ [key]: val });
       }
@@ -1561,6 +2310,8 @@ export function renderSimulationStudio(container) {
   }
 
   async function startExecution() {
+    sirenAudio.unlock();
+    cancelPresetAnimation();
     const wiringCheck = validateWiring(state.wiring);
     if (!wiringCheck.valid) {
       activeTab = "wiring";
@@ -1569,7 +2320,14 @@ export function renderSimulationStudio(container) {
       return;
     }
 
-    stopExecution();
+    if ((state.thresholdErrors?.length || 0) > 0 && !state.pythonDetached) {
+      showToast(state.thresholdErrors[0].msg, "warn");
+    }
+
+    stopExecution({ logToConsole: false });
+    errorPythonLine = null;
+    activePythonLine = null;
+    syncPythonGutterHighlights();
     state.serialLines = [];
     state.objectivesMask = 0;
     lastRenderedObjMask = -1;
@@ -1577,21 +2335,26 @@ export function renderSimulationStudio(container) {
     oscilloscope.setThresholds(state.thresholds);
     oscilloscope.clear();
 
-    running = true;
+    const programSource = getCurrentProgramSource({ clean: false });
+
+    setRunStatus("running");
+    appendConsoleEntry({ t: 0, kind: "system", text: "Chương trình bắt đầu." });
     updatePlaybackControls();
     updateObjectivesSidebar();
     updateTabIndicators();
 
     if (execMode === "worker") {
       workerRunner.start({
-        source: state.pythonCode,
+        source: programSource,
         cfg: {
           lcdGreeting: state.lcdGreeting,
           wiring: state.wiring,
           envMode: state.envMode,
-          initialValues: { ...state.manualSensors }
+          manualScrub: true,
+          initialValues: { ...state.sensors }
         },
-        speed
+        speed,
+        traceLines: editorSubMode === "python" || state.pythonDetached
       });
     } else {
       liveRunner = new LiveMqttRun({
@@ -1600,8 +2363,11 @@ export function renderSimulationStudio(container) {
         onFrames: handleRunnerFrames,
         onSerial: handleRunnerSerial,
         onError: (msg) => {
-          running = false;
+          setRunStatus("error");
+          sirenAudio.setBuzzerActive(false);
           blocklyHandle?.clearHighlights();
+          clearActuatorsForStop();
+          appendConsoleEntry({ t: state.latestFrame.t ?? 0, kind: "error", text: msg });
           updatePlaybackControls();
           updateObjectivesSidebar();
           updateTabIndicators();
@@ -1612,12 +2378,26 @@ export function renderSimulationStudio(container) {
     }
   }
 
-  function stopExecution() {
+  function stopExecution({ logToConsole = true } = {}) {
+    const wasRunning = running;
+    const stopTime = state.latestFrame.t ?? 0;
+    cancelHotReloadTimer();
     workerRunner.stop();
     liveRunner?.stop();
     liveRunner = null;
-    running = false;
+    setRunStatus("idle");
+    sirenAudio.setBuzzerActive(false);
     blocklyHandle?.clearHighlights();
+    activePythonLine = null;
+    syncPythonGutterHighlights();
+    // Preserve current environment values while safely turning OFF Quạt / Đèn / Còi
+    clearActuatorsForStop();
+    for (const [k, v] of Object.entries(state.sensors)) {
+      syncSensorInputs(k, v);
+    }
+    if (logToConsole && wasRunning) {
+      appendConsoleEntry({ t: stopTime, kind: "system", text: "Đã dừng" });
+    }
     updatePlaybackControls();
     updateObjectivesSidebar();
     updateTabIndicators();
@@ -1665,7 +2445,7 @@ export function renderSimulationStudio(container) {
       const presetKey = presetBtn.dataset.simPreset;
       const preset = SIM_PRESETS[presetKey];
       if (preset) {
-        await applyAllManualSensors(preset.values, presetKey);
+        await animateEnvTo(preset.values, { durationMs: 450, presetKey });
         showToast(
           `Đã chọn tình huống "${preset.label}" (PM2.5=${preset.values.pm25}, CO₂=${preset.values.co2}).`,
           "info"
@@ -1678,6 +2458,15 @@ export function renderSimulationStudio(container) {
     if (codeModeBtn) {
       editorSubMode = codeModeBtn.dataset.codeMode;
       renderRightTabBody();
+      return;
+    }
+
+    const jumpBtn = e.target.closest("[data-jump-line], [data-jump-block]");
+    if (jumpBtn) {
+      jumpToCodeLocation({
+        lineNo: jumpBtn.dataset.jumpLine ? Number(jumpBtn.dataset.jumpLine) : null,
+        blockId: jumpBtn.dataset.jumpBlock || ""
+      });
       return;
     }
 
@@ -1759,12 +2548,26 @@ export function renderSimulationStudio(container) {
 
     if (action === "toggle-run" || action === "run") {
       if (running) {
-        stopExecution();
+        stopExecution({ logToConsole: true });
       } else {
         await startExecution();
       }
+    } else if (action === "toggle-pause") {
+      if (!running || execMode !== "worker") return;
+      const nextPaused = !paused;
+      setRunStatus(nextPaused ? "paused" : "running");
+      workerRunner.setPaused(paused);
+      appendConsoleEntry({
+        t: state.latestFrame.t ?? 0,
+        kind: "system",
+        text: paused ? "Tạm dừng" : "Tiếp tục"
+      });
+      updatePlaybackControls();
     } else if (action === "stop") {
-      stopExecution();
+      stopExecution({ logToConsole: true });
+    } else if (action === "reset-env") {
+      await animateEnvTo(DEFAULT_ENV_SENSORS, { durationMs: 450, presetKey: "" });
+      showToast("Đã đặt lại thông số môi trường về mặc định an toàn (PM2.5=38.5, CO₂=520).", "info");
     } else if (action === "toggle-expand-editor") {
       rightExpanded = !rightExpanded;
       updatePanelPresentation();
@@ -1775,12 +2578,45 @@ export function renderSimulationStudio(container) {
       mobileSheetOpen = false;
       updatePanelPresentation();
     } else if (action === "toggle-audio") {
-      audioEnabled = !audioEnabled;
-      btn.innerHTML = `${icon(audioEnabled ? "volume-2" : "volume-x", { size: 16 })} <span>${audioEnabled ? "Âm còi: Bật" : "Âm còi: Tắt"}</span>`;
-      btn.setAttribute("aria-label", audioEnabled ? "Tắt âm thanh còi báo động" : "Bật âm thanh còi báo động");
-      btn.setAttribute("aria-pressed", audioEnabled ? "true" : "false");
+      sirenAudio.unlock();
+      const next = sirenAudio.toggleMuted();
+      btn.innerHTML = `${icon(next.muted ? "volume-x" : "volume-2", { size: 16 })} <span>${next.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>`;
+      btn.setAttribute("aria-label", next.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động");
+      btn.setAttribute("aria-pressed", next.muted ? "false" : "true");
+    } else if (action === "dismiss-onboard") {
+      onboardDismissed = true;
+      try {
+        window.localStorage.setItem("stem_sim_onboard_dismissed", "1");
+      } catch {
+        // ignore
+      }
+      document.getElementById("studio-onboard-tip")?.remove();
+    } else if (action === "toggle-console-drawer") {
+      consoleOpen = !consoleOpen;
+      if (consoleOpen) consoleUnread = 0;
+      renderConsoleDrawer();
+      requestAnimationFrame(() => blocklyHandle?.resize());
+    } else if (action === "clear-console") {
+      consoleEntries = [];
+      consoleUnread = 0;
+      renderConsoleDrawer();
+    } else if (action === "submit-program") {
+      await submitProgram();
+    } else if (action === "sync-blocks-to-python") {
+      state.pythonDetached = false;
+      errorPythonLine = null;
+      editorSubMode = "blockly";
+      renderRightTabBody();
+      if (blocklyHandle) {
+        state.pythonCode = blocklyHandle.getCleanPython();
+        state.executablePython = blocklyHandle.getExecutablePython();
+      }
+      if (running) scheduleHotReloadRunningProgram(60);
+      showToast("Đã đồng bộ lại chương trình từ khối kéo thả.", "success");
     } else if (action === "reset-python") {
       blocklyDirty = false;
+      state.pythonDetached = false;
+      errorPythonLine = null;
       state.thresholds = { ...DEFAULT_THRESHOLDS };
       state.lcdGreeting = DEFAULT_THRESHOLDS.lcdLine1;
       state.thresholdErrors = [];
@@ -1795,6 +2631,7 @@ export function renderSimulationStudio(container) {
         renderRightTabBody();
       }
       updateTabIndicators();
+      if (running) scheduleHotReloadRunningProgram(60);
       showToast("Đã khôi phục khối lệnh & mã Python bài mẫu Kịch bản #11.", "info");
     } else if (action === "clear-serial") {
       state.serialLines = [];
@@ -1802,8 +2639,13 @@ export function renderSimulationStudio(container) {
       if (consoleEl) consoleEl.textContent = "";
     } else if (action === "pulse-di1") {
       scene3d?.updateState({ buttonPressed: true });
-      if (execMode === "worker") workerRunner.injectStimuli({ buttonPress: true });
-      else await liveRunner?.injectStimuli({ buttonPress: true });
+      if (running) {
+        if (execMode === "worker") workerRunner.injectStimuli({ buttonPress: true });
+        else await liveRunner?.injectStimuli({ buttonPress: true });
+      } else {
+        idleLcdPage = 1 - idleLcdPage;
+        syncIdlePreviewFromManual();
+      }
     } else if (action === "randomize-stim") {
       const next = {
         pm25: Math.round(Math.random() * 320 * 2) / 2,
@@ -1811,7 +2653,7 @@ export function renderSimulationStudio(container) {
         temp: Math.round((18 + Math.random() * 24) * 2) / 2,
         humidity: Math.round(30 + Math.random() * 60)
       };
-      await applyAllManualSensors(next, "");
+      await animateEnvTo(next, { durationMs: 450, presetKey: "" });
     } else if (action === "save-greeting-db") {
       await sendLcdGreetingToStation();
     }
@@ -1861,10 +2703,75 @@ export function renderSimulationStudio(container) {
     draggedSlotKey = null;
   };
 
+  const onPointerDown = (e) => {
+    const stimKey = e.target?.dataset?.simStim;
+    if (!stimKey) return;
+    cancelPresetAnimation();
+    draggingSensorKey = stimKey;
+    decreasing[stimKey] = false;
+    dragHoldUntil[stimKey] = Date.now() + 1200;
+    const badge = container.querySelector(`[data-sim-scrub="${stimKey}"]`);
+    if (badge) badge.hidden = true;
+    // Automatically switch Kịch bản 60s -> Tự nhập số while user drags slider
+    if (state.envMode !== "manual") {
+      state.envMode = "manual";
+      updateEnvModeButtons();
+    }
+    if (running && execMode === "worker") {
+      workerRunner.injectStimuli({
+        envMode: "manual",
+        draggingKey: stimKey,
+        dragging: true
+      });
+    }
+  };
+
+  const releaseDrag = () => {
+    if (!draggingSensorKey) return;
+    const key = draggingSensorKey;
+    draggingSensorKey = null;
+    dragHoldUntil[key] = Date.now() + 500;
+    if (running && execMode === "worker") {
+      workerRunner.injectStimuli({
+        draggingKey: key,
+        dragging: false,
+        [key]: state.sensors[key]
+      });
+    }
+  };
+
   const onInput = (e) => {
     const target = e.target;
+    if (target.id === "studio-audio-volume") {
+      sirenAudio.unlock();
+      sirenAudio.setVolume(Number(target.value) / 100);
+      return;
+    }
+
     if (target.id === "python-code-textarea") {
+      const wasDetached = state.pythonDetached;
       state.pythonCode = target.value;
+      state.pythonDetached = true;
+      errorPythonLine = null;
+      state.thresholds = extractThresholdsFromPython(target.value, state.thresholds);
+      oscilloscope.setThresholds(state.thresholds);
+      if (running) scheduleHotReloadRunningProgram(220);
+      if (!wasDetached) {
+        const cursorPos = target.selectionStart;
+        const scrollY = target.scrollTop;
+        renderRightTabBody();
+        const ta = document.getElementById("python-code-textarea");
+        if (ta) {
+          ta.focus();
+          ta.setSelectionRange(cursorPos, cursorPos);
+          ta.scrollTop = scrollY;
+          const gutter = document.getElementById("python-line-numbers");
+          if (gutter) gutter.scrollTop = scrollY;
+          updatePythonCodeExplainer(ta);
+        }
+        return;
+      }
+      updatePythonLineNumbers(target.value);
       updatePythonCodeExplainer(target);
       return;
     }
@@ -1873,7 +2780,7 @@ export function renderSimulationStudio(container) {
       const idx = Number(target.value);
       const item = workerRunner.getFrameAt(idx);
       if (item) {
-        applyFrameToUi(item.frame, item.lcdLines);
+        applyFrameToUi(item.frame, item.lcdLines, { forceSliderSync: true });
         const lbl = document.getElementById("studio-scrubber-label");
         if (lbl) lbl.textContent = `${idx + 1} / ${workerRunner.frames.length}`;
       }
@@ -1892,7 +2799,7 @@ export function renderSimulationStudio(container) {
     const numKey = target.dataset?.simStimNum;
     if (numKey) {
       applyManualSensorValue(numKey, target.value);
-      const clamped = state.manualSensors[numKey];
+      const clamped = state.sensors[numKey];
       if (clamped !== undefined && String(target.value) !== String(clamped)) {
         target.value = String(clamped);
       }
@@ -1925,10 +2832,6 @@ export function renderSimulationStudio(container) {
         targetDioramaId = dioramas[0].id;
       }
 
-      if (scenario?.starterPython && !blocklyDirty) {
-        state.pythonCode = scenario.starterPython;
-      }
-
       const dioSelect = document.getElementById("studio-diorama-select");
       if (dioSelect) {
         dioSelect.innerHTML =
@@ -1941,7 +2844,7 @@ export function renderSimulationStudio(container) {
                 )
                 .join("");
         const activeDio = dioramas.find((d) => d.id === targetDioramaId);
-        if (activeDio?.lcdGreeting && !blocklyDirty) {
+        if (activeDio?.lcdGreeting && !blocklyDirty && !state.pythonDetached) {
           state.lcdGreeting = activeDio.lcdGreeting;
           state.thresholds.lcdLine1 = activeDio.lcdGreeting;
           state.blocklyState = null;
@@ -1960,12 +2863,15 @@ export function renderSimulationStudio(container) {
 
       updateObjectivesSidebar();
       updateHudAndLcd();
-      renderRightTabBody();
+      if (!blocklyDirty) {
+        renderRightTabBody();
+      }
     } catch (err) {
       showToast(err.message || "Không tải được dữ liệu Kịch bản #11.", "error");
     }
   }
 
+  sirenAudio.preload();
   renderShell();
   const stage = document.getElementById("studio-3d-stage");
   scene3d = new StationScene3D(stage);
@@ -1988,6 +2894,17 @@ export function renderSimulationStudio(container) {
   };
 
   const onKeyDown = (e) => {
+    if (e.target?.id === "python-code-textarea" && e.key === "Tab") {
+      e.preventDefault();
+      const ta = e.target;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const nextVal = `${ta.value.slice(0, start)}    ${ta.value.slice(end)}`;
+      ta.value = nextVal;
+      ta.setSelectionRange(start + 4, start + 4);
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
     if (e.key === "Escape" && (rightExpanded || mobileSheetOpen)) {
       rightExpanded = false;
       mobileSheetOpen = false;
@@ -1996,6 +2913,8 @@ export function renderSimulationStudio(container) {
   };
 
   container.addEventListener("click", onClick);
+  container.addEventListener("pointerdown", onPointerDown);
+  container.addEventListener("touchstart", onPointerDown, { passive: true });
   container.addEventListener("keyup", onKeyUp);
   container.addEventListener("input", onInput);
   container.addEventListener("change", onChange);
@@ -2004,13 +2923,31 @@ export function renderSimulationStudio(container) {
   container.addEventListener("drop", onDrop);
   container.addEventListener("dragend", onDragEnd);
   window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("pointerup", releaseDrag);
+  window.addEventListener("pointercancel", releaseDrag);
+  window.addEventListener("touchend", releaseDrag);
+
+  const unsubTheme = onThemeChange((mode) => {
+    const shell = document.getElementById("studio-ide-shell");
+    if (shell) {
+      shell.classList.toggle("ide-theme-dark", mode === "dark");
+      shell.classList.toggle("ide-theme-light", mode === "light");
+    }
+    if (activeTab === "charts") {
+      oscilloscope.draw();
+    }
+  });
 
   updateObjectivesSidebar();
   renderRightTabBody();
   initData();
 
   return () => {
-    stopExecution();
+    cancelPresetAnimation();
+    cancelHotReloadTimer();
+    unsubTheme();
+    stopExecution({ logToConsole: false });
+    sirenAudio.stopImmediate();
     if (blocklyHandle) {
       blocklyHandle.dispose();
       blocklyHandle = null;
@@ -2018,11 +2955,9 @@ export function renderSimulationStudio(container) {
     resizeObserver?.disconnect();
     resizeObserver = null;
     scene3d?.dispose();
-    if (audioCtx) {
-      audioCtx.close().catch(() => {});
-      audioCtx = null;
-    }
     container.removeEventListener("click", onClick);
+    container.removeEventListener("pointerdown", onPointerDown);
+    container.removeEventListener("touchstart", onPointerDown);
     container.removeEventListener("keyup", onKeyUp);
     container.removeEventListener("input", onInput);
     container.removeEventListener("change", onChange);
@@ -2031,5 +2966,8 @@ export function renderSimulationStudio(container) {
     container.removeEventListener("drop", onDrop);
     container.removeEventListener("dragend", onDragEnd);
     window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("pointerup", releaseDrag);
+    window.removeEventListener("pointercancel", releaseDrag);
+    window.removeEventListener("touchend", releaseDrag);
   };
 }

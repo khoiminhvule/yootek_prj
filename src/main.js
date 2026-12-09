@@ -1,5 +1,6 @@
 import "./style.css";
 import { icon } from "./icons.js";
+import { getTheme, initTheme, onThemeChange, toggleTheme } from "./theme.js";
 import { sseClient } from "./api/client.js";
 import { renderDioramaList } from "./dioramas/dioramaList.js";
 import { renderDioramaDetail } from "./dioramas/dioramaDetail.js";
@@ -85,6 +86,14 @@ function renderShell(web, pathname) {
               <a class="action-menu-item" href="/gateways" data-link>${icon("cpu", { size: 16 })} <span>Bộ điều khiển</span></a>
             </div>
           </details>
+          <button
+            type="button"
+            class="topbar-theme-btn"
+            id="global-theme-toggle"
+            data-testid="global-theme-toggle"
+            aria-label="Đổi giao diện Sáng / Tối"
+            aria-pressed="${getTheme() === "dark" ? "true" : "false"}"
+          ></button>
           <span id="global-sse-pill" class="sse-pill" data-testid="sse-status-pill" title="Trạng thái đồng bộ dữ liệu trực tiếp">
             <span class="sse-dot"></span>
             <span id="global-sse-text">Đang kết nối...</span>
@@ -94,7 +103,17 @@ function renderShell(web, pathname) {
       <div id="route-outlet" style="display:flex;flex-direction:column;flex:1"></div>
     </div>
   `;
+  updateThemeButtonUi(getTheme());
   updateSseStatusUi(sseClient.getStatus());
+}
+
+function updateThemeButtonUi(mode = getTheme()) {
+  const btn = document.getElementById("global-theme-toggle");
+  if (!btn) return;
+  const isDark = mode === "dark";
+  btn.innerHTML = `${icon(isDark ? "sun" : "moon", { size: 15 })} <span>${isDark ? "Sáng" : "Tối"}</span>`;
+  btn.setAttribute("aria-pressed", isDark ? "true" : "false");
+  btn.setAttribute("title", isDark ? "Chuyển toàn trang sang nền Sáng" : "Chuyển toàn trang sang nền Tối");
 }
 
 function updateSseStatusUi(status) {
@@ -138,6 +157,11 @@ function mountCurrentRoute() {
 }
 
 document.addEventListener("click", (e) => {
+  if (e.target.closest("#global-theme-toggle")) {
+    toggleTheme();
+    return;
+  }
+
   const clickedMenuItem = e.target.closest(".action-menu-item, a[data-link]");
   for (const menu of document.querySelectorAll("details.action-menu[open]")) {
     if (clickedMenuItem || !menu.contains(e.target)) {
@@ -157,6 +181,8 @@ document.addEventListener("click", (e) => {
 window.addEventListener("popstate", mountCurrentRoute);
 window.addEventListener("hashchange", mountCurrentRoute);
 
+initTheme();
+onThemeChange(updateThemeButtonUi);
 sseClient.start();
 sseClient.onStatus(updateSseStatusUi);
 mountCurrentRoute();

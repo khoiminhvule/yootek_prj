@@ -22,19 +22,12 @@ const TOPIC_ICON_MAP = {
   MIST: "droplets"
 };
 
-const TOPIC_DEVICE_PILL_MAP = {
-  DUST_PM25: "Cảm biến · AI1",
-  CO2_SENSOR: "Cảm biến · AI2",
-  TEMP_HUMIDITY: "Cảm biến · AI3 / OneWire",
-  LCD_1602: "Hiển thị · I2C"
-};
-
-const TOPIC_ROLE_BADGE_MAP = {
-  DUST_PM25: "Đo chất lượng không khí",
-  CO2_SENSOR: "Đo nồng độ khí CO₂",
-  TEMP_HUMIDITY: "Đo nhiệt độ và độ ẩm",
-  LCD_1602: "Hiển thị thông tin",
-  "topic-esp32-8di8do": "Bộ não của trạm quan trắc"
+const TOPIC_ROLE_SUBTITLE_MAP = {
+  DUST_PM25: "Đo lượng bụi mịn trong không khí",
+  CO2_SENSOR: "Theo dõi khí CO₂ trong phòng học",
+  TEMP_HUMIDITY: "Đo nhiệt độ và độ ẩm môi trường",
+  LCD_1602: "Hiển thị kết quả đo tại trạm",
+  "topic-esp32-8di8do": "Mạch điều khiển trung tâm của trạm"
 };
 
 function renderTopicIcon(deviceType) {
@@ -191,8 +184,8 @@ export function renderLearningTopicsView(container) {
       <div class="page-container">
         <div class="page-header">
           <div>
-            <h1 class="page-title">Thư viện Kiến thức STEM (Kịch bản #11)</h1>
-            <p class="page-subtitle">Tìm hiểu công dụng và cách nhận biết các thiết bị trong Trạm quan trắc môi trường — viết ngắn gọn, dễ hiểu cho học sinh THCS.</p>
+            <h1 class="page-title">Kiến thức STEM về Trạm Quan Trắc</h1>
+            <p class="page-subtitle">Tìm hiểu công dụng của từng cảm biến và thiết bị — viết ngắn gọn, gần gũi cho học sinh THCS.</p>
           </div>
         </div>
 
@@ -204,36 +197,24 @@ export function renderLearningTopicsView(container) {
                   .map((t) => {
                     const topicId = String(t.id || t.slug || "");
                     const isExpanded = expandedIds.has(topicId);
-                    const deviceBadge = t.deviceType
-                      ? `<span class="port-badge">${escapeHtml(TOPIC_DEVICE_PILL_MAP[t.deviceType] || t.deviceType)}</span>`
-                      : `<span class="port-badge">Bộ điều khiển · AI/DI/DO</span>`;
-                    const roleLabel =
-                      (t.deviceType && TOPIC_ROLE_BADGE_MAP[t.deviceType]) ||
-                      TOPIC_ROLE_BADGE_MAP[t.slug] ||
-                      (!t.deviceType ? "Bộ não của trạm quan trắc" : "");
-                    const roleBadge = roleLabel
-                      ? `<span class="badge badge-on">${escapeHtml(roleLabel)}</span>`
-                      : "";
+                    const subtitle =
+                      (t.deviceType && TOPIC_ROLE_SUBTITLE_MAP[t.deviceType]) ||
+                      TOPIC_ROLE_SUBTITLE_MAP[t.slug] ||
+                      "Thiết bị trong trạm quan trắc";
 
                     return `
                   <article class="card topic-card ${isExpanded ? "is-expanded" : ""}" data-topic-card="${escapeHtml(topicId)}">
                     <div class="topic-card-head">
                       <div class="topic-icon-box" aria-hidden="true">${renderTopicIcon(t.deviceType)}</div>
                       <div style="min-width:0;flex:1">
-                        <h2 class="card-title" style="font-size:1.06rem;margin:0;line-height:1.35">${escapeHtml(t.title)}</h2>
-                        <div class="row-wrap" style="margin-top:0.35rem">
-                          ${deviceBadge}
-                          ${roleBadge}
-                        </div>
+                        <h2 class="card-title" style="font-size:1.1rem;margin:0;line-height:1.35">${escapeHtml(t.title)}</h2>
+                        <div style="font-size:0.88rem;color:var(--text-light);margin-top:0.2rem">${escapeHtml(subtitle)}</div>
                       </div>
                     </div>
 
-                    <div>
-                      <h3 style="margin:0 0 0.25rem;font-size:0.875rem;font-weight:700;color:var(--primary-hover)">Thiết bị này dùng để làm gì?</h3>
-                      <p style="font-size:0.94rem;color:var(--text);margin:0;line-height:1.55">
-                        ${escapeHtml(t.summary || "")}
-                      </p>
-                    </div>
+                    <p style="font-size:0.96rem;color:var(--text);margin:0;line-height:1.6">
+                      ${escapeHtml(t.summary || "")}
+                    </p>
 
                     <div class="row-wrap" style="justify-content:flex-start;margin-top:auto">
                       <button

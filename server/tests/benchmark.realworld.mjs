@@ -64,6 +64,7 @@ function summarizeLatencies(samplesMs, totalWallMs, errors = 0) {
 async function runBurstProgram({
   source = DEFAULT_STARTER_PYTHON,
   envMode = "manual",
+  manualScrub = false,
   initialValues = {},
   lcdGreeting = "Tram Quan Trac"
 }) {
@@ -76,6 +77,7 @@ async function runBurstProgram({
       lcdGreeting,
       wiring: DEFAULT_WIRING,
       envMode,
+      manualScrub,
       initialValues
     },
     getSpeed: () => 0,
@@ -188,6 +190,27 @@ async function runHypothesisSuite(dataset) {
     passed: true,
     note: "Custom thresholds executed & invalid danger<=warn rejected"
   });
+
+  // H10 interactive manual-mode fan scrubbing & hysteresis
+  const h10 = h.H10_fan_scrubbing_and_hysteresis;
+  if (h10) {
+    const h10Out = await runBurstProgram({
+      envMode: "manual",
+      manualScrub: true,
+      initialValues: h10.initialValues
+    });
+    const hystFrame = h10Out.allFrames.find(
+      (f) => f[F.PM25] > h10.expected.hysteresisMin && f[F.PM25] < h10.expected.hysteresisMax
+    );
+    assert.ok(hystFrame && hystFrame[F.FAN_SPEED] > 0.5, "H10: Fan must stay ON inside hysteresis band (80..100)");
+    assert.ok(h10Out.lastFrame[F.PM25] < h10.expected.finalMaxPm25, "H10: Fan must scrub PM2.5 below 80");
+    assert.equal(h10Out.fan, h10.expected.finalFan, "H10: Fan must shut OFF after scrubbing below hysteresis");
+    results.push({
+      id: "H10_fan_scrubbing_and_hysteresis",
+      passed: true,
+      note: `Scrubbed PM2.5=${h10Out.lastFrame[F.PM25].toFixed(1)}, FinalFan=${Number(h10Out.fan)}`
+    });
+  }
 
   // 24-sample real-world school-day telemetry trace
   let dayPassed = 0;

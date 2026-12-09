@@ -205,6 +205,7 @@ while get_time() < 6:
         lcdGreeting: "Tram Quan Trac",
         wiring: DEFAULT_WIRING,
         envMode: "manual",
+        manualScrub: false,
         initialValues: { pm25: 132, co2: 880, temp: 26.5, humidity: 58 }
       },
       worldRef: (w) => {
@@ -247,5 +248,205 @@ while get_time() < 6:
     expect(w.co2).toBe(1900);
     expect(w.tempC).toBe(31.5);
     expect(w.humPct).toBe(77);
+  });
+
+  it("6.1f — verifies manual-mode fan scrubbing with hysteresis, drag-hold pause, per-block tracing, and infinite loop guard", async () => {
+    // 1. PM2.5 = 160 -> Fan turns ON, scrubs down, stays ON inside 80..100 hysteresis band, shuts OFF < 80
+    const scrubFrames = [];
+    const tracedIds = [];
+    const tracedCode = `
+while get_time() < 15:
+    __trace("blk_read")
+    pm25 = doc_pm25()
+    co2 = doc_co2()
+    t = nhiet_do()
+    h = do_am()
+    if pm25 > 100 or co2 > 1000 or t > 32:
+        __trace("blk_fan_on")
+        quat(True)
+        den_canh_bao(True)
+    elif pm25 < 80 and co2 < 850 and t < 30:
+        __trace("blk_fan_off")
+        quat(False)
+        den_canh_bao(False)
+    cho(0.5)
+`;
+    await runStudentProgram({
+      source: tracedCode,
+      cfg: {
+        wiring: DEFAULT_WIRING,
+        envMode: "manual",
+        manualScrub: true,
+        initialValues: { pm25: 160, co2: 520, temp: 27, humidity: 60 }
+      },
+      getSpeed: () => 0,
+      onTrace: (id) => tracedIds.push(id),
+      onFrames: (buffer, count) => {
+        const view = new Float32Array(buffer);
+        for (let i = 0; i < count; i++) {
+          scrubFrames.push(view.slice(i * FRAME_STRIDE, (i + 1) * FRAME_STRIDE));
+        }
+      }
+    });
+
+    expect(tracedIds).toContain("blk_read");
+    expect(tracedIds).toContain("blk_fan_on");
+    expect(tracedIds).toContain("blk_fan_off");
+
+    const insideHysteresis = scrubFrames.find((f) => f[F.PM25] > 83 && f[F.PM25] < 97);
+    expect(insideHysteresis).toBeTruthy();
+    expect(insideHysteresis[F.FAN_SPEED]).toBe(1);
+
+    const endFrame = scrubFrames[scrubFrames.length - 1];
+    expect(endFrame[F.PM25]).toBeLessThan(80);
+    expect(endFrame[F.FAN_SPEED]).toBe(0);
+
+    // 2. Drag hold pauses physics override while slider is held
+    const dragWorld = new AirMonitorWorld({
+      envMode: "manual",
+      manualScrub: true,
+      initialValues: { pm25: 160, co2: 520, temp: 27, humidity: 60 }
+    });
+    dragWorld.setDo(1, true);
+    dragWorld.injectStimuli({ draggingKey: "pm25", dragging: true });
+    for (let i = 0; i < 40; i++) dragWorld.step(0.05);
+    expect(dragWorld.pm25).toBe(160);
+    dragWorld.injectStimuli({ draggingKey: "pm25", dragging: false });
+    for (let i = 0; i < 40; i++) dragWorld.step(0.05);
+    expect(dragWorld.pm25).toBeLessThan(150);
+
+    // 3. Omitting quat(True) means fan stays OFF; placing coi(True) in else sounds buzzer cleanly
+    const invertedCode = `
+while get_time() < 2:
+    pm25 = doc_pm25()
+    if pm25 > 150:
+        coi(False)
+    else:
+        coi(True)
+    cho(0.5)
+`;
+    const invFrames = [];
+    await runStudentProgram({
+      source: invertedCode,
+      cfg: { wiring: DEFAULT_WIRING, envMode: "manual", initialValues: { pm25: 38, co2: 500, temp: 26, humidity: 60 } },
+      getSpeed: () => 0,
+      onFrames: (buffer, count) => {
+        const view = new Float32Array(buffer);
+        for (let i = 0; i < count; i++) invFrames.push(view.slice(i * FRAME_STRIDE, (i + 1) * FRAME_STRIDE));
+      }
+    });
+    const lastInv = invFrames[invFrames.length - 1];
+    expect(lastInv[F.FAN_SPEED]).toBe(0);
+    expect(lastInv[F.BUZZER_ON]).toBe(1);
+
+    // 4. Infinite loop without cho() terminates cleanly with student-friendly error
+    let loopErr = null;
+    await runStudentProgram({
+      source: `while True:\n    x = 1`,
+      getSpeed: () => 0,
+      maxLoopSteps: 300,
+      onError: (msg) => {
+        loopErr = msg;
+      }
+    });
+    expect(loopErr).toBeTruthy();
+    expect(loopErr).toMatch(/vòng lặp|chờ/i);
+  });
+
+  it("6.1g — fixes if/else var scoping, single-pass runs, Vietnamese line errors, device-change Console events & Fan chatter warnings", async () => {
+    // 1. Variable assigned inside if/else must remain readable afterwards (var hoisting)
+    const scopedOut = [];
+    let scopedErr = null;
+    await runStudentProgram({
+      source: `
+pm25 = doc_pm25()
+if pm25 > 100:
+    msg = "CANH BAO"
+else:
+    msg = "AN TOAN"
+l1, l2 = msg, f"PM:{int(pm25)}"
+man_hinh(l1, l2)
+quat(bool(pm25 > 100))
+print(l1, l2)
+`,
+      cfg: { wiring: DEFAULT_WIRING, envMode: "manual", initialValues: { pm25: 130, co2: 500, temp: 26, humidity: 60 } },
+      getSpeed: () => 0,
+      onSerial: (_t, text) => scopedOut.push(text),
+      onError: (e) => {
+        scopedErr = e;
+      }
+    });
+    expect(scopedErr).toBeNull();
+    expect(scopedOut[0]).toBe("CANH BAO PM:130");
+
+    // 2. Single-pass script without cho() must emit frame, turn Fan ON, and emit state-change event
+    const singleFrames = [];
+    const singleEvents = [];
+    await runStudentProgram({
+      source: `quat(True)\nquat(True)\nman_hinh("Mot lan", "OK")`,
+      cfg: { wiring: DEFAULT_WIRING, envMode: "manual", initialValues: { pm25: 40, co2: 500, temp: 26, humidity: 60 } },
+      getSpeed: () => 0,
+      onEvent: (ev) => singleEvents.push(ev),
+      onFrames: (buf, count) => {
+        const view = new Float32Array(buf);
+        for (let i = 0; i < count; i++) singleFrames.push(view.slice(i * FRAME_STRIDE, (i + 1) * FRAME_STRIDE));
+      }
+    });
+    expect(singleFrames.length).toBeGreaterThanOrEqual(1);
+    expect(singleFrames[0][F.FAN_SPEED]).toBe(1);
+    // Calling quat(True) twice emits only 1 Fan ON event (only on state change)
+    expect(singleEvents.filter((e) => e.device === "fan")).toHaveLength(1);
+    expect(singleEvents.find((e) => e.device === "fan")?.text).toContain("Quạt BẬT");
+
+    // 3. Missing-colon Vietnamese syntax error includes exact line number
+    let colonErr = "";
+    let colonMeta = null;
+    await runStudentProgram({
+      source: `pm = 10\nif pm > 5\n    quat(True)`,
+      getSpeed: () => 0,
+      onError: (msg, meta) => {
+        colonErr = msg;
+        colonMeta = meta;
+      }
+    });
+    expect(colonErr).toContain("Dòng 2");
+    expect(colonErr).toContain("hai chấm");
+    expect(colonMeta?.lineNo).toBe(2);
+
+    // 4. Runtime NameError reports exact Python line number + line tracing works
+    let rtErr = "";
+    let rtMeta = null;
+    const tracedLines = [];
+    await runStudentProgram({
+      source: `a = 10\nb = 20\nc = missing_var + 1\n`,
+      traceLines: true,
+      getSpeed: () => 0,
+      onLine: (ln) => tracedLines.push(ln),
+      onError: (msg, meta) => {
+        rtErr = msg;
+        rtMeta = meta;
+      }
+    });
+    expect(tracedLines).toEqual([1, 2, 3]);
+    expect(rtErr).toContain("Dòng 3");
+    expect(rtErr).toContain("missing_var");
+    expect(rtMeta?.lineNo).toBe(3);
+
+    // 5. Rapid Fan toggling (>= 6 toggles in 10s) emits chatter warning in Console events
+    const chatterEvents = [];
+    await runStudentProgram({
+      source: `
+i = 0
+while i < 8:
+    quat(i % 2 == 0)
+    cho(0.5)
+    i += 1
+`,
+      getSpeed: () => 0,
+      onEvent: (ev) => chatterEvents.push(ev)
+    });
+    const chatterWarn = chatterEvents.find((e) => e.kind === "warn" && e.device === "fan");
+    expect(chatterWarn).toBeTruthy();
+    expect(chatterWarn.text).toContain("10 giây");
   });
 });

@@ -60,6 +60,7 @@ async function runE2E() {
     console.log("[e2e] Checking Web 1 /dioramas...");
     await page.goto(`${baseUrl}/dioramas`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("text=Trạm quan trắc môi trường THCS");
+    assert.equal(await page.locator(".journey-strip").count(), 0, "5-step journey-strip must be removed from /dioramas");
 
     await waitFor(async () => {
       const txt = await page.locator('[data-testid="sse-status-pill"]').textContent();
@@ -71,10 +72,19 @@ async function runE2E() {
     assert.ok(demoDio, "Seeded demo diorama must exist");
     demoDioramaId = demoDio.id;
 
+    // Verify /sounds/siren.wav static asset is served with 200 OK
+    const sirenAssetRes = await fetch(`${baseUrl}/sounds/siren.wav`);
+    assert.equal(sirenAssetRes.status, 200, "Preloaded /sounds/siren.wav asset must return 200");
+
     // Open /dioramas/:id/view
     await page.goto(`${baseUrl}/dioramas/${demoDioramaId}/view`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#diorama-3d-stage canvas");
     await page.waitForSelector('[data-badge-slug="env-fan-purifier"]');
+    await page.waitForSelector("#live-siren-toggle");
+    await page.waitForSelector("#live-siren-volume");
+    const liveViewText = await page.textContent("body");
+    assert.ok(!liveViewText.includes("Bộ não ESP32"), "Legacy label Bộ não ESP32 must be humanized to Mạch điều khiển");
+    assert.ok(liveViewText.includes("Mạch điều khiển"), "Humanized camera label Mạch điều khiển must appear");
 
     // Inject hazardous pollution spike (185 / 1650) -> verify SSE updates AQI, FAN/LED/BUZZER ON, LCD
     await page.click('[data-preset="danger"]');
@@ -92,7 +102,13 @@ async function runE2E() {
         /PM:1[5-9]\d/.test(lcdTxt || "")
       );
     }, 12000);
-    console.log("[e2e] /dioramas/:id/view live MQTT + SSE + LCD + 3D verified.");
+
+    // Wait briefly for Virtual ESP32 fan scrubbing ticks -> controlled PM2.5 slider value must follow downward
+    await waitFor(async () => {
+      const sliderVal = Number(await page.locator('input[data-stim="pm25"]').inputValue());
+      return sliderVal < 175;
+    }, 8000);
+    console.log("[e2e] /dioramas/:id/view live MQTT + SSE + Fan scrubbing slider sync + Siren controls + LCD + 3D verified.");
 
     // Reset to clean air before testing manual device toggle
     await page.click('[data-preset="clean"]');
@@ -173,9 +189,13 @@ async function runE2E() {
     await page.waitForSelector("#studio-3d-stage canvas");
     await waitFor(async () => (await page.locator("#studio-diorama-select option").count()) > 0, 10000);
 
-    // Ensure "API Python hỗ trợ" box is hidden and no customer/price leaks exist
+    // Ensure "API Python hỗ trợ", "Bộ não ESP32" are gone and Python editor is behind Xem mã Python button
     const simInitialText = await page.textContent("body");
     assert.ok(!simInitialText.includes("API Python hỗ trợ"), "Python API helper box must be hidden");
+    assert.ok(!simInitialText.includes("Bộ não ESP32"), "Legacy Bộ não ESP32 must not appear in /simulation");
+    assert.ok(simInitialText.includes("Mạch điều khiển"), "Humanized Mạch điều khiển must appear in /simulation");
+    await page.waitForSelector('[data-testid="toggle-python-mode-btn"]');
+    await page.waitForSelector('[data-testid="siren-volume-slider"]');
     for (const secret of ["YooLab", "YooTek", "YOOSTEM", "yoolife", "yoobook", "BanLinhKien", "Waveshare", "670.000"]) {
       assert.ok(!simInitialText.includes(secret), `Forbidden identifier "${secret}" leaked in /simulation`);
     }
@@ -185,7 +205,7 @@ async function runE2E() {
     assert.equal(await page.locator('[data-tab="config"]').count(), 0, "Ngưỡng tab must be removed");
     assert.equal(await page.locator("#studio-tabs .tab-btn").count(), 4, "Exactly 4 studio tabs must exist");
 
-    // Verify Wiring tab shows visual ESP32 board diagram without pricing or CSV link
+    // Verify Wiring tab shows visual circuit board diagram without pricing or CSV link (inside Lập trình/Đấu nối)
     await page.click('[data-tab="wiring"]');
     await page.waitForSelector(".board-diagram");
     const wiringTabText = await page.locator("#studio-tab-body").textContent();
@@ -193,9 +213,77 @@ async function runE2E() {
     const wiringStatus = await page.locator('[data-testid="wiring-status"]').textContent();
     assert.ok(wiringStatus?.includes("Đấu nối hợp lệ"), "Default Scenario #11 wiring must be valid");
 
+    // Verify #studio-diorama-select exists inside collapsible advanced options
+    await page.waitForSelector("#studio-diorama-select", { state: "attached" });
+
     // Verify Scratch Blockly workspace renders in Lập trình tab + live threshold validation + live LCD edit
     await page.click('[data-tab="code"]');
     await page.waitForSelector('[data-testid="scratch-blockly-workspace"] .blocklySvg');
+    assert.equal(await page.locator('[data-testid="send-lcd-footer-btn"]').count(), 0, "LCD footer button under Blockly must be removed");
+    assert.equal(await page.locator('[data-testid="ide-theme-select"]').count(), 0, "Duplicate IDE theme dropdown must be removed");
+    await page.waitForSelector('[data-stem-field="pm25-danger"]');
+
+    // Verify zero KIỂM THỬ / Tác động 3D / chip 4/4 / Code vừa thay đổi remain
+    assert.equal(await page.locator('[data-testid="code-test-panel"]').count(), 0, "Test panel must be completely removed");
+    assert.equal(await page.locator('[data-testid="ide-run-tests-btn"]').count(), 0, "Old test-runner button must be removed");
+    const simInitialBody = await page.textContent("body");
+    for (const removedLabel of ["KIỂM THỬ", "Tác động 3D", "Tác động mô phỏng", "Code vừa thay đổi", "Kiểm thử 1"]) {
+      assert.ok(!simInitialBody.includes(removedLabel), `Obsolete test label "${removedLabel}" must be removed`);
+    }
+
+    // Verify 5x speed option & colored BẬT/TẮT chips in #hud-do & collapsed Console drawer by default
+    assert.equal(await page.locator('#studio-speed option[value="5"]').count(), 1, "Speed selector must include 5x option");
+    const initDoTxt = await page.locator("#hud-do").textContent();
+    assert.ok(initDoTxt?.includes("Quạt TẮT") && initDoTxt?.includes("Đèn TẮT") && initDoTxt?.includes("Còi TẮT"), `HUD actuators must render colored TẮT chips (got ${initDoTxt})`);
+    assert.equal(await page.locator('[data-testid="code-console-drawer"]').getAttribute("data-open"), "false", "Console drawer must start collapsed to 1 line");
+
+    // Verify global Dark/Light theme toggle applies across the whole web app
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+    await page.click('[data-testid="global-theme-toggle"]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+    await page.click('[data-testid="global-theme-toggle"]');
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "light");
+
+    // Verify changing threshold while stopped does NOT prematurely turn Fan ON,
+    // and threshold 100 -> 50 takes effect immediately when running at PM2.5 = 60
+    await page.fill('[data-testid="stim-num-pm25"]', "60");
+    await page.click('[data-stem-field="pm25-warn"]');
+    await page.waitForSelector(".blocklyHtmlInput");
+    await page.fill(".blocklyHtmlInput", "50");
+    await page.keyboard.press("Enter");
+    await new Promise((r) => setTimeout(r, 250));
+    assert.equal(await page.locator("#hud-do").getAttribute("data-do-state"), "0 / 0 / 0", "Actuators must stay OFF while runStatus is idle");
+
+    await page.selectOption("#studio-speed", "1");
+    await page.click('[data-testid="ide-run-toggle-btn"]');
+    await waitFor(async () => {
+      const leftRunning = await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
+      const rightRunning = await page.locator('[data-testid="ide-run-toggle-btn"]').getAttribute("data-running");
+      const doState = await page.locator("#hud-do").getAttribute("data-do-state");
+      return leftRunning === "true" && rightRunning === "true" && doState === "1 / 1 / 0";
+    }, 6000);
+
+    // Clicking Stop on left button syncs both buttons, turns actuators OFF, preserves PM2.5, and logs "Đã dừng"
+    await page.click('[data-testid="run-sim-btn"]');
+    await waitFor(async () => {
+      const leftRunning = await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
+      const rightRunning = await page.locator('[data-testid="ide-run-toggle-btn"]').getAttribute("data-running");
+      const doState = await page.locator("#hud-do").getAttribute("data-do-state");
+      return leftRunning === "false" && rightRunning === "false" && doState === "0 / 0 / 0";
+    }, 5000);
+    const pmAfterStop = Number(await page.locator('[data-testid="stim-num-pm25"]').inputValue());
+    assert.ok(pmAfterStop > 40 && pmAfterStop <= 60, `Stopping must preserve current PM2.5 value (got ${pmAfterStop})`);
+
+    // Expand Console drawer and confirm "Đã dừng" & device transition events logged cleanly
+    await page.click('[data-testid="toggle-console-btn"]');
+    assert.equal(await page.locator('[data-testid="code-console-drawer"]').getAttribute("data-open"), "true");
+    const consoleTxtAfterStop = await page.locator('[data-testid="console-log-list"]').textContent();
+    assert.ok(consoleTxtAfterStop?.includes("Quạt BẬT") && consoleTxtAfterStop?.includes("Đã dừng"), "Console must log Quạt BẬT and Đã dừng");
+
+    // Test "Đặt lại" smoothly restores environment defaults (38.5 / 520 / 27.8 / 64)
+    await page.click('[data-testid="reset-env-btn"]');
+    await waitFor(async () => Number(await page.locator('[data-testid="stim-num-pm25"]').inputValue()) === 38.5, 4000);
+    await page.click('[data-testid="reset-starter-btn"]');
     await page.waitForSelector('[data-stem-field="pm25-danger"]');
 
     // Trigger invalid danger <= warn inside Blockly (90 <= 100) and confirm inline error
@@ -224,23 +312,71 @@ async function runE2E() {
       return Boolean(lcdNow?.includes("KHTN 8A Test"));
     }, 5000);
 
-    // Verify Interactive Random-Number Manual Mode holds exact user values accurately using unified Run/Stop button
-    await page.fill('[data-testid="stim-num-pm25"]', "135");
-    await page.fill('[data-testid="stim-num-co2"]', "850");
+    // Verify Interactive Manual Mode starts at PM2.5=160, Fan turns ON, scrubs PM2.5 down < 80, slider follows down, Fan turns OFF!
+    await page.fill('[data-testid="stim-num-pm25"]', "160");
+    await page.fill('[data-testid="stim-num-co2"]', "520");
     await page.selectOption("#studio-speed", "0");
-    await page.click('[data-testid="run-sim-btn"]');
+    await page.click('[data-testid="ide-run-toggle-btn"]');
     await waitFor(async () => {
       const runningAttr = await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
       const disabled = await page.locator('[data-testid="run-sim-btn"]').isDisabled();
       return runningAttr === "false" && !disabled;
     }, 15000);
 
-    const manualPm = await page.locator("#hud-pm25").textContent();
-    const manualCo2 = await page.locator("#hud-co2").textContent();
-    const manualDo = await page.locator("#hud-do").textContent();
-    assert.ok(manualPm?.includes("135.0"), `Manual simulation must hold user PM2.5=135.0 (got ${manualPm})`);
-    assert.ok(manualCo2?.includes("850"), `Manual simulation must hold user CO2=850 (got ${manualCo2})`);
-    assert.equal(manualDo?.trim(), "1 / 1 / 0", "Starter code must turn FAN/LED ON and BUZZER OFF for PM2.5=135, CO2=850");
+    const scrubbedSliderVal = Number(await page.locator('input[data-sim-stim="pm25"]').inputValue());
+    const scrubbedHudPm = await page.locator("#hud-pm25").textContent();
+    const scrubbedDoState = await page.locator("#hud-do").getAttribute("data-do-state");
+    assert.ok(scrubbedSliderVal < 80, `Controlled PM2.5 slider must glide below 80 after Fan scrubbing (got ${scrubbedSliderVal})`);
+    assert.ok(parseFloat(scrubbedHudPm || "999") < 80, `HUD PM2.5 must scrub below 80 (got ${scrubbedHudPm})`);
+    assert.equal(scrubbedDoState, "0 / 0 / 0", "Fan & LED must automatically turn OFF after scrubbing below hysteresis (< 80)");
+
+    // Switch to Python mode: test Vietnamese syntax error auto-opening Console + clickable jump-to-line + infinite loop stop
+    await page.click('[data-testid="toggle-console-btn"]'); // collapse Console first
+    assert.equal(await page.locator('[data-testid="code-console-drawer"]').getAttribute("data-open"), "false");
+    await page.click('[data-testid="toggle-python-mode-btn"]');
+    await page.waitForSelector('[data-testid="python-editor"]');
+    await page.fill(
+      '[data-testid="python-editor"]',
+      `pm = doc_pm25()\nif pm > 50\n    quat(True)\n`
+    );
+    await page.waitForSelector('[data-testid="python-detached-banner"]');
+    await page.selectOption("#studio-speed", "1");
+    await page.click('[data-testid="ide-run-toggle-btn"]');
+    await waitFor(async () => {
+      return (await page.locator('[data-testid="code-console-drawer"]').getAttribute("data-open")) === "true";
+    }, 5000);
+    const errRow = page.locator(".console-row.is-error.is-clickable").last();
+    const errRowTxt = await errRow.textContent();
+    assert.ok(errRowTxt?.includes("Dòng 2"), `Console syntax error must report Dòng 2 (got ${errRowTxt})`);
+    await errRow.click();
+    await waitFor(async () => {
+      const cls = await page.locator('.ide-ln[data-ln="2"]').getAttribute("class");
+      return Boolean(cls && cls.includes("is-error"));
+    }, 3000);
+
+    // Infinite loop must stop cleanly when clicking Stop
+    await page.fill('[data-testid="python-editor"]', `while True:\n    x = 1\n`);
+    await page.click('[data-testid="run-sim-btn"]');
+    await waitFor(async () => (await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running")) === "true", 4000);
+    await page.click('[data-testid="ide-run-toggle-btn"]');
+    await waitFor(async () => (await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running")) === "false", 4000);
+
+    // Sync back to starter Blockly (preserving custom LCD greeting if re-applied) and test Nộp bài
+    await page.click('[data-testid="sync-blocks-btn"]');
+    await page.waitForSelector('[data-testid="scratch-blockly-workspace"] .blocklySvg');
+    await page.click('[data-stem-field="lcd-line1"]');
+    await page.waitForSelector(".blocklyHtmlInput");
+    await page.fill(".blocklyHtmlInput", "KHTN 8A Test");
+    await page.keyboard.press("Enter");
+    await waitFor(async () => (await page.locator("#studio-lcd").textContent())?.includes("KHTN 8A Test"), 5000);
+
+    await page.click('[data-testid="clear-console-btn"]');
+    await page.click('[data-testid="ide-submit-btn"]');
+    await waitFor(async () => {
+      const objCount = await page.locator(".obj-item.passed").count();
+      const consoleOut = await page.locator('[data-testid="console-log-list"]').textContent();
+      return objCount === 4 && Boolean(consoleOut?.includes("Nộp bài: 100/100"));
+    }, 10000);
 
     await page.click('[data-testid="randomize-stim-btn"]');
     const randPmVal = Number(await page.locator('[data-testid="stim-num-pm25"]').inputValue());
@@ -261,11 +397,14 @@ async function runE2E() {
     const studioLcd = await page.locator("#studio-lcd").textContent();
     assert.ok(studioLcd?.includes("KHTN 8A Test"), "Studio LCD must show custom greeting from Scratch block");
 
-    // Verify Đồ thị tab (single 3-chip filter bar + 4-channel Oscilloscope + Serial Console)
+    // Verify Đồ thị tab (single 3-chip filter bar + 4-channel Oscilloscope + Nhật ký chương trình)
     await page.click('[data-tab="charts"]');
     assert.equal(await page.locator("[data-chart-filter]").count(), 3, "Charts tab must keep only 1 row of 3 filter chips");
+    const chartsTabText = await page.locator("#studio-tab-body").textContent();
+    assert.ok(!chartsTabText?.includes("Serial Console"), "Legacy Serial Console label must be humanized to Nhật ký chương trình");
+    assert.ok(chartsTabText?.includes("Nhật ký chương trình"), "Charts tab must display Nhật ký chương trình");
     const serialText = await page.locator('[data-testid="serial-console"]').textContent();
-    assert.ok(serialText?.includes("PM2.5="), "Serial console must print PM2.5 telemetry");
+    assert.ok(serialText?.includes("PM2.5="), "Nhật ký chương trình must print PM2.5 telemetry");
     for (const id of ["scope-ch1", "scope-ch2", "scope-ch3", "scope-ch4"]) {
       const box = await page.locator(`[data-testid="${id}"]`).boundingBox();
       assert.ok(box && box.width > 100 && box.height > 50, `Oscilloscope ${id} must render`);
@@ -327,7 +466,12 @@ async function runE2E() {
       body: JSON.stringify({ pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 })
     });
     if (createdRunId) {
-      await srv.prisma.scenarioRun.deleteMany({ where: { id: createdRunId } });
+      await srv.prisma.scenarioRun.deleteMany({
+        where: {
+          scenarioId: scenObj.id,
+          startedAt: { gte: new Date(Date.now() - 180000) }
+        }
+      });
     }
 
     console.log("[e2e] ALL PHASE 6 E2E CHECKS PASSED!");

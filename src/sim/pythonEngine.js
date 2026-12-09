@@ -43,6 +43,41 @@ function stripPythonComment(line) {
   return line;
 }
 
+function splitTopLevelCommas(str) {
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  let start = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\" && quote) {
+      escaped = true;
+      continue;
+    }
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "(" || ch === "[" || ch === "{") {
+      depth++;
+    } else if (ch === ")" || ch === "]" || ch === "}") {
+      depth = Math.max(0, depth - 1);
+    } else if (ch === "," && depth === 0) {
+      parts.push(str.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(str.slice(start).trim());
+  return parts;
+}
+
 function splitTopLevelColon(str) {
   let depth = 0;
   let quote = null;
@@ -361,8 +396,8 @@ function transformExpression(rawExpr, userFuncs = new Set()) {
     .replace(/!=/g, "!==")
     .replace(/==/g, "===");
 
-  // Async await on sleep/cho/wait and user-defined functions
-  js = js.replace(/(?<!await\s)\b(cho|sleep|wait)\s*\(/g, "await $1(");
+  // Async await on sleep/cho/wait/__trace and user-defined functions
+  js = js.replace(/(?<!await\s)\b(cho|sleep|wait|__trace)\s*\(/g, "await $1(");
   for (const fn of userFuncs) {
     const rx = new RegExp(`(?<!await\\s)(?<!function\\s)\\b${fn}\\s*\\(`, "g");
     js = js.replace(rx, `await ${fn}(`);
@@ -372,10 +407,18 @@ function transformExpression(rawExpr, userFuncs = new Set()) {
   return js.trim();
 }
 
+function createLineError(message, lineNo = null) {
+  const err = new Error(message);
+  if (Number.isInteger(lineNo) && lineNo > 0) {
+    err.lineNo = lineNo;
+  }
+  return err;
+}
+
 /**
  * Compiles Scenario #11 Python code into an async JavaScript function body.
  */
-export function compileStudentPython(source) {
+export function compileStudentPython(source, { traceLines = false } = {}) {
   const lines = String(source ?? "").replace(/\r\n/g, "\n").split("\n");
   const parsed = [];
 
@@ -399,6 +442,9 @@ export function compileStudentPython(source) {
   const blockKindStack = ["root"];
   let expectIndent = false;
 
+  const lineHook = (pad, lineNo, { awaitTrace = true } = {}) =>
+    traceLines && awaitTrace ? `${pad}await __traceLine(${lineNo});` : `${pad}__setLine(${lineNo});`;
+
   function closeBlocksTo(targetIndent) {
     while (indentStack.length > 1 && targetIndent < indentStack[indentStack.length - 1]) {
       indentStack.pop();
@@ -411,21 +457,30 @@ export function compileStudentPython(source) {
   }
 
   for (const row of parsed) {
-    const isElifOrElse = /^(elif\b|else\s*:)/.test(row.text);
+    const isElifOrElse = /^(elif\b|else\b)/.test(row.text);
 
     if (expectIndent) {
       if (row.indent <= indentStack[indentStack.length - 1]) {
-        throw new Error(`Lỗi thụt lề (IndentationError): mong đợi khối lệnh thụt lề tại dòng ${row.lineNo}`);
+        throw createLineError(
+          `Dòng ${row.lineNo}: lỗi thụt lề (IndentationError) — mong đợi câu lệnh thụt lề vào bên trong.`,
+          row.lineNo
+        );
       }
       indentStack.push(row.indent);
       expectIndent = false;
     } else {
       if (row.indent > indentStack[indentStack.length - 1]) {
-        throw new Error(`Lỗi thụt lề (IndentationError) tại dòng ${row.lineNo}: "${row.text}"`);
+        throw createLineError(
+          `Dòng ${row.lineNo}: lỗi thụt lề (IndentationError) — thừa khoảng trắng đầu dòng.`,
+          row.lineNo
+        );
       }
       closeBlocksTo(row.indent);
       if (row.indent !== indentStack[indentStack.length - 1]) {
-        throw new Error(`Lỗi thụt lề (IndentationError) tại dòng ${row.lineNo}: "${row.text}"`);
+        throw createLineError(
+          `Dòng ${row.lineNo}: lỗi thụt lề (IndentationError) — các dòng cùng khối phải thẳng hàng.`,
+          row.lineNo
+        );
       }
     }
 
@@ -433,17 +488,44 @@ export function compileStudentPython(source) {
     const text = row.text;
     const currentScope = scopeStack[scopeStack.length - 1];
 
+    // Explicit friendly check for missing trailing colon on control flow / function headers
+    const missingColonKw = /^(if|elif|while|for|def)\b/.exec(text);
+    if (missingColonKw && !text.endsWith(":")) {
+      throw createLineError(
+        `Dòng ${row.lineNo}: em quên dấu hai chấm (:) sau ${missingColonKw[1]}`,
+        row.lineNo
+      );
+    }
+    if (/^else\b/.test(text) && !/^else\s*:$/.test(text)) {
+      throw createLineError(
+        `Dòng ${row.lineNo}: em quên dấu hai chấm (:) sau else`,
+        row.lineNo
+      );
+    }
+
     if (text === "pass") {
       continue;
     }
     if (text === "break" || text === "continue") {
+      out.push(lineHook(pad, row.lineNo));
       out.push(`${pad}${text};`);
+      continue;
+    }
+
+    // global var1, var2
+    const globalMatch = /^global\s+(.+)$/.exec(text);
+    if (globalMatch) {
+      for (const name of globalMatch[1].split(",")) {
+        const trimmed = name.trim();
+        if (/^[A-Za-z_]\w*$/.test(trimmed)) currentScope.add(trimmed);
+      }
       continue;
     }
 
     // return ...
     const retMatch = /^return(?:\s+(.*))?$/.exec(text);
     if (retMatch) {
+      out.push(lineHook(pad, row.lineNo));
       const expr = retMatch[1] ? transformExpression(retMatch[1], userFuncs) : "";
       out.push(`${pad}return${expr ? ` ${expr}` : ""};`);
       continue;
@@ -473,9 +555,13 @@ export function compileStudentPython(source) {
     const whileMatch = /^while\s+(.+):$/.exec(text);
     if (whileMatch) {
       const cond = transformExpression(whileMatch[1], userFuncs);
-      out.push(`${pad}while (${cond}) {`);
+      out.push(lineHook(pad, row.lineNo));
+      out.push(`${pad}while ((__setLine(${row.lineNo}), ${cond})) {`);
+      if (traceLines) out.push(lineHook(`${pad}  `, row.lineNo));
       out.push(`${pad}  if (__isAborted()) return;`);
-      out.push(`${pad}  if (++__loopGuard % 250 === 0) await __yieldTick();`);
+      out.push(`${pad}  await __waitIfPaused();`);
+      out.push(`${pad}  if (++__loopGuard > __maxLoopSteps) throw new Error("Chương trình lặp quá nhiều lần mà chưa nghỉ. Em hãy thêm khối 'chờ (0.5) giây' vào trong vòng lặp nhé!");`);
+      out.push(`${pad}  if (__loopGuard % 50 === 0) await __yieldTick();`);
       blockKindStack.push("loop");
       expectIndent = true;
       continue;
@@ -487,18 +573,23 @@ export function compileStudentPython(source) {
       const v = forMatch[1];
       const iter = transformExpression(forMatch[2], userFuncs);
       currentScope.add(v);
+      out.push(lineHook(pad, row.lineNo));
       out.push(`${pad}for (const ${v} of ${iter}) {`);
+      out.push(lineHook(`${pad}  `, row.lineNo));
       out.push(`${pad}  if (__isAborted()) return;`);
-      out.push(`${pad}  if (++__loopGuard % 250 === 0) await __yieldTick();`);
+      out.push(`${pad}  await __waitIfPaused();`);
+      out.push(`${pad}  if (++__loopGuard > __maxLoopSteps) throw new Error("Chương trình lặp quá nhiều lần mà chưa nghỉ. Em hãy thêm khối 'chờ (0.5) giây' vào trong vòng lặp nhé!");`);
+      out.push(`${pad}  if (__loopGuard % 50 === 0) await __yieldTick();`);
       blockKindStack.push("loop");
       expectIndent = true;
       continue;
     }
 
-    // if / elif / else
+    // if / elif / else (never emit anything between "}" and "else if" / "else"!)
     const ifMatch = /^if\s+(.+):$/.exec(text);
     if (ifMatch) {
       const cond = transformExpression(ifMatch[1], userFuncs);
+      out.push(lineHook(pad, row.lineNo));
       out.push(`${pad}if (${cond}) {`);
       blockKindStack.push("if");
       expectIndent = true;
@@ -508,15 +599,17 @@ export function compileStudentPython(source) {
     const elifMatch = /^elif\s+(.+):$/.exec(text);
     if (elifMatch) {
       const cond = transformExpression(elifMatch[1], userFuncs);
-      out.push(`${pad}else if (${cond}) {`);
+      out.push(`${pad}else if ((__setLine(${row.lineNo}), ${cond})) {`);
+      if (traceLines) out.push(lineHook(`${pad}  `, row.lineNo));
       blockKindStack.push("if");
       expectIndent = true;
       continue;
     }
 
     if (/^else\s*:$/.test(text)) {
-      if (!isElifOrElse) throw new Error(`Lỗi cú pháp tại dòng ${row.lineNo}`);
+      if (!isElifOrElse) throw createLineError(`Dòng ${row.lineNo}: lỗi cú pháp ở else`, row.lineNo);
       out.push(`${pad}else {`);
+      out.push(lineHook(`${pad}  `, row.lineNo));
       blockKindStack.push("if");
       expectIndent = true;
       continue;
@@ -526,7 +619,31 @@ export function compileStudentPython(source) {
     const augMatch = /^([A-Za-z_]\w*)\s*(\+=|-=|\*=|\/=)\s*(.+)$/.exec(text);
     if (augMatch) {
       const [, name, op, rhs] = augMatch;
+      out.push(lineHook(pad, row.lineNo));
       out.push(`${pad}${name} ${op} ${transformExpression(rhs, userFuncs)};`);
+      continue;
+    }
+
+    // Multi/tuple assignment: a, b = expr1, expr2
+    const tupleAssignMatch = /^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)+)\s*=\s*(?!=)(.+)$/.exec(text);
+    if (tupleAssignMatch) {
+      out.push(lineHook(pad, row.lineNo));
+      const lhsNames = tupleAssignMatch[1]
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const unseen = lhsNames.filter((n) => !currentScope.has(n));
+      if (unseen.length > 0) {
+        for (const n of unseen) currentScope.add(n);
+        out.push(`${pad}var ${unseen.join(", ")};`);
+      }
+      const rhsParts = splitTopLevelCommas(tupleAssignMatch[2].trim());
+      if (rhsParts.length > 1) {
+        const rhsJsList = rhsParts.map((p) => transformExpression(p, userFuncs)).join(", ");
+        out.push(`${pad}[${lhsNames.join(", ")}] = [${rhsJsList}];`);
+      } else {
+        out.push(`${pad}[${lhsNames.join(", ")}] = ${transformExpression(tupleAssignMatch[2], userFuncs)};`);
+      }
       continue;
     }
 
@@ -534,24 +651,29 @@ export function compileStudentPython(source) {
     const assignMatch = /^([A-Za-z_]\w*)\s*=\s*(?!=)(.+)$/.exec(text);
     if (assignMatch) {
       const [, name, rhs] = assignMatch;
+      out.push(lineHook(pad, row.lineNo));
       const rhsJs = transformExpression(rhs, userFuncs);
       if (currentScope.has(name)) {
         out.push(`${pad}${name} = ${rhsJs};`);
       } else {
         currentScope.add(name);
-        out.push(`${pad}let ${name} = ${rhsJs};`);
+        out.push(`${pad}var ${name} = ${rhsJs};`);
       }
       continue;
     }
 
-    // Expression statement
+    // Expression statement (skip double-await on instrumented __trace calls)
+    const isBlockTrace = text.startsWith("__trace(");
+    out.push(lineHook(pad, row.lineNo, { awaitTrace: !isBlockTrace }));
     out.push(`${pad}${transformExpression(text, userFuncs)};`);
   }
 
   if (expectIndent) {
     const lastRow = parsed[parsed.length - 1];
-    throw new Error(
-      `Lỗi thụt lề (IndentationError): khối lệnh bị bỏ trống ở cuối chương trình (dòng ${lastRow?.lineNo ?? 1}).`
+    const ln = lastRow?.lineNo ?? 1;
+    throw createLineError(
+      `Dòng ${ln}: lỗi thụt lề (IndentationError) — khối lệnh bị bỏ trống ở cuối chương trình.`,
+      ln
     );
   }
 
@@ -598,6 +720,8 @@ export class AirMonitorWorld {
     this.wiring = { ...DEFAULT_WIRING, ...(cfg.wiring || {}) };
     this.lcdGreeting = cfg.lcdGreeting || "Tram Quan Trac";
     this.envMode = cfg.envMode === "manual" ? "manual" : "auto";
+    this.manualScrub = cfg.manualScrub !== false;
+    this.draggingKeys = new Set();
 
     const iv = cfg.initialValues || {};
     this.t = 0;
@@ -643,6 +767,15 @@ export class AirMonitorWorld {
       if (this.envMode === "auto" && data.clearOverrides !== false) {
         this.overrides = {};
       }
+    }
+    if (data.draggingKey) {
+      if (data.dragging) this.draggingKeys.add(data.draggingKey);
+      else this.draggingKeys.delete(data.draggingKey);
+    } else if (typeof data.dragging === "boolean" && !data.dragging) {
+      this.draggingKeys.clear();
+    }
+    if (typeof data.manualScrub === "boolean") {
+      this.manualScrub = data.manualScrub;
     }
     if (typeof data.pm25 === "number") {
       const v = clamp(data.pm25, 0, 500);
@@ -736,10 +869,33 @@ export class AirMonitorWorld {
     const buzzerOn = this.isBuzzerOn();
 
     if (this.envMode === "manual") {
-      this.pm25 = this.overrides.pm25 ?? this.pm25;
-      this.co2 = this.overrides.co2 ?? this.co2;
-      this.tempC = this.overrides.temp ?? this.tempC;
-      this.humPct = this.overrides.humidity ?? this.humPct;
+      if (this.overrides.pm25 !== undefined) {
+        this.pm25 = this.overrides.pm25;
+        delete this.overrides.pm25;
+      }
+      if (this.overrides.co2 !== undefined) {
+        this.co2 = this.overrides.co2;
+        delete this.overrides.co2;
+      }
+      if (this.overrides.temp !== undefined) {
+        this.tempC = this.overrides.temp;
+        delete this.overrides.temp;
+      }
+      if (this.overrides.humidity !== undefined) {
+        this.humPct = this.overrides.humidity;
+        delete this.overrides.humidity;
+      }
+      if (fanOn && this.manualScrub) {
+        if (!this.draggingKeys.has("pm25") && this.pm25 > 35) {
+          this.pm25 = clamp(this.pm25 + (35 - this.pm25) * 0.16 * dt, 35, 500);
+        }
+        if (!this.draggingKeys.has("co2") && this.co2 > 480) {
+          this.co2 = clamp(this.co2 + (480 - this.co2) * 0.14 * dt, 480, 5000);
+        }
+        if (!this.draggingKeys.has("temp") && this.tempC > 27.0) {
+          this.tempC = clamp(this.tempC + (27.0 - this.tempC) * 0.11 * dt, 27.0, 50);
+        }
+      }
     } else {
       const tgt = this.#ambientTarget(this.t);
 
@@ -889,28 +1045,74 @@ export class AirMonitorWorld {
   }
 }
 
+export function formatFriendlyPythonError(err, fallbackLineNo = null) {
+  const raw = String(err?.message ?? err ?? "").trim();
+  const explicitLine = Number.isInteger(err?.lineNo) && err.lineNo > 0
+    ? err.lineNo
+    : Number.isInteger(fallbackLineNo) && fallbackLineNo > 0
+      ? fallbackLineNo
+      : null;
+
+  let msg = "";
+  if (!raw) {
+    msg = "Chương trình gặp sự cố nhỏ khi chạy. Em hãy kiểm tra lại các khối lệnh nhé.";
+  } else if (/^Dòng\s+\d+:/.test(raw)) {
+    return raw;
+  } else if (raw.includes("Chương trình lặp quá") || raw.includes("Em hãy")) {
+    msg = raw;
+  } else if (raw.includes("IndentationError")) {
+    msg = "Cách thụt đầu dòng trong mã Python chưa đều hoặc có khối điều kiện bị bỏ trống. Em kiểm tra lại nhé!";
+  } else {
+    const notDef = /^([A-Za-z_]\w*) is not defined$/.exec(raw);
+    if (notDef) {
+      msg = `chưa có tên '${notDef[1]}' trong chương trình. Nếu dùng biến hoặc cảm biến, em nhớ khai báo ở dòng trên nhé.`;
+    } else if (/Unexpected token|Unexpected end|Unexpected identifier|missing \)/.test(raw)) {
+      msg = "có câu lệnh bị viết thiếu dấu ngoặc, dấu hai chấm (:) hoặc chưa đủ biểu thức.";
+    } else if (/Cannot read properties/.test(raw)) {
+      msg = "một khối lệnh đang thiếu dữ liệu đầu vào. Em hãy kiểm tra lại các tham số nhé.";
+    } else {
+      msg = raw;
+    }
+  }
+
+  if (explicitLine != null) {
+    return `Dòng ${explicitLine}: ${msg}`;
+  }
+  return msg;
+}
+
 /**
  * Executes compiled student Python code inside AirMonitorWorld and streams 60 Hz Float32Array batches.
  */
 export async function runStudentProgram({
   source,
   cfg = {},
+  traceLines = false,
   onFrames = () => {},
   onSerial = () => {},
+  onEvent = () => {},
+  onLine = () => {},
+  onTrace = () => {},
   onDone = () => {},
   onError = () => {},
   getSpeed = () => 1,
   isAborted = () => false,
+  isPaused = () => false,
+  maxLoopSteps = 40000,
   worldRef = null
 }) {
   const world = new AirMonitorWorld(cfg);
   if (typeof worldRef === "function") worldRef(world);
 
+  let curLine = 1;
+  let curBlockId = null;
+
   let jsBody;
   try {
-    jsBody = compileStudentPython(source);
+    jsBody = compileStudentPython(source, { traceLines });
   } catch (err) {
-    onError(err.message || "Lỗi biên dịch Python.");
+    const errLine = Number.isInteger(err?.lineNo) ? err.lineNo : null;
+    onError(formatFriendlyPythonError(err, errLine), { lineNo: errLine, blockId: null });
     return null;
   }
 
@@ -921,11 +1123,81 @@ export async function runStudentProgram({
     }
   }
 
+  async function waitIfPaused() {
+    while (isPaused() && !isAborted()) {
+      await new Promise((r) => setTimeout(r, 40));
+    }
+  }
+
+  // Track device state transitions & rapid Fan chatter for Console + grading observation
+  const prevState = {
+    fan: world.isFanOn(),
+    led: world.isLedOn(),
+    buzzer: world.isBuzzerOn(),
+    lcdPatternKey: "",
+    lcdPage: -1
+  };
+  const fanToggleTimes = [];
+  let lastChatterWarnT = -999;
+
+  function emitDeviceChanges() {
+    const fanOn = world.isFanOn();
+    if (fanOn !== prevState.fan) {
+      prevState.fan = fanOn;
+      onEvent({
+        t: world.t,
+        kind: "device",
+        device: "fan",
+        on: fanOn,
+        text: `Quạt ${fanOn ? "BẬT" : "TẮT"} (PM2.5 = ${world.pm25.toFixed(1)}, CO₂ = ${Math.round(world.co2)})`
+      });
+      fanToggleTimes.push(world.t);
+      while (fanToggleTimes.length > 0 && world.t - fanToggleTimes[0] > 10) {
+        fanToggleTimes.shift();
+      }
+      if (fanToggleTimes.length >= 6 && world.t - lastChatterWarnT >= 10) {
+        lastChatterWarnT = world.t;
+        onEvent({
+          t: world.t,
+          kind: "warn",
+          device: "fan",
+          text: `Quạt bật/tắt ${fanToggleTimes.length} lần trong 10 giây — em nên tạo khoảng đệm ngưỡng để tránh bật/tắt liên tục.`
+        });
+      }
+    }
+
+    const ledOn = world.isLedOn();
+    if (ledOn !== prevState.led) {
+      prevState.led = ledOn;
+      onEvent({
+        t: world.t,
+        kind: "device",
+        device: "led",
+        on: ledOn,
+        text: `Đèn cảnh báo ${ledOn ? "BẬT" : "TẮT"} (PM2.5 = ${world.pm25.toFixed(1)}, CO₂ = ${Math.round(world.co2)})`
+      });
+    }
+
+    const buzzerOn = world.isBuzzerOn();
+    if (buzzerOn !== prevState.buzzer) {
+      prevState.buzzer = buzzerOn;
+      onEvent({
+        t: world.t,
+        kind: "device",
+        device: "buzzer",
+        on: buzzerOn,
+        text: `Còi báo động ${buzzerOn ? "BẬT" : "TẮT"} (PM2.5 = ${world.pm25.toFixed(1)}, CO₂ = ${Math.round(world.co2)})`
+      });
+    }
+  }
+
   async function advanceSeconds(sec) {
     const totalSteps = Math.max(1, Math.round(Math.max(0, sec) / 0.01));
     let wallAccMs = 0;
 
     for (let s = 0; s < totalSteps; s++) {
+      if (isAborted()) return;
+      await waitIfPaused();
       if (isAborted()) return;
       world.step(0.01);
 
@@ -935,7 +1207,7 @@ export async function runStudentProgram({
 
       const spd = Number(getSpeed());
       if (spd > 0) {
-        wallAccMs += (10 / spd);
+        wallAccMs += 10 / spd;
         if (wallAccMs >= 16) {
           const wait = Math.min(80, wallAccMs);
           wallAccMs = 0;
@@ -947,6 +1219,21 @@ export async function runStudentProgram({
   }
 
   const api = {
+    __setLine: (lineNo) => {
+      curLine = Number(lineNo) || curLine;
+    },
+    __traceLine: async (lineNo) => {
+      curLine = Number(lineNo) || curLine;
+      if (isAborted()) return;
+      onLine(curLine, world.t);
+      await waitIfPaused();
+    },
+    __trace: async (blockId) => {
+      curBlockId = blockId ? String(blockId) : null;
+      if (isAborted()) return;
+      onTrace(String(blockId ?? ""), world.t);
+      await waitIfPaused();
+    },
     get_config: (key, fallback = "") => (key in cfg && cfg[key] !== undefined ? cfg[key] : fallback),
     get_time: () => world.t,
     doc_pm25: () => {
@@ -976,29 +1263,45 @@ export async function runStudentProgram({
       return Math.round(world.getAiVolts()[idx] * 100) / 100;
     },
     read_ai: (pin = 1) => api.doc_ai(pin),
-    bat_do: (pin, val) => world.setDo(Number(pin), Boolean(val)),
+    bat_do: (pin, val) => {
+      world.setDo(Number(pin), Boolean(val));
+      emitDeviceChanges();
+    },
     write_do: (pin, val) => api.bat_do(pin, val),
     quat: (on) => {
       const p = world.getPort("fan");
       world.setDo(p.index || 1, Boolean(on));
+      emitDeviceChanges();
     },
     set_fan: (on) => api.quat(on),
     den_canh_bao: (on) => {
       const p = world.getPort("led");
       world.setDo(p.index || 2, Boolean(on));
+      emitDeviceChanges();
     },
     set_alert_led: (on) => api.den_canh_bao(on),
     coi: (on) => {
       const p = world.getPort("buzzer");
       world.setDo(p.index || 3, Boolean(on));
+      emitDeviceChanges();
     },
     set_buzzer: (on) => api.coi(on),
     man_hinh: (d1 = "", d2 = "") => {
       world.lcdUpdates++;
-      world.lcdLines = [
-        String(d1).slice(0, 16).padEnd(16, " "),
-        String(d2).slice(0, 16).padEnd(16, " ")
-      ];
+      const raw1 = String(d1).slice(0, 16);
+      const raw2 = String(d2).slice(0, 16);
+      world.lcdLines = [raw1.padEnd(16, " "), raw2.padEnd(16, " ")];
+      // Log first LCD update & meaningful text/mode changes (avoid spamming numeric tick noise)
+      const patternKey = `${raw1.trim()}|${raw2.trim().replace(/\d+/g, "#")}`;
+      if (patternKey !== prevState.lcdPatternKey) {
+        prevState.lcdPatternKey = patternKey;
+        onEvent({
+          t: world.t,
+          kind: "device",
+          device: "lcd",
+          text: `LCD: "${raw1.trim()}" | "${raw2.trim()}"`
+        });
+      }
     },
     lcd_print: (d1, d2) => api.man_hinh(d1, d2),
     tinh_aqi: (pm = world.pm25, co2 = world.co2) => computeAqi(Number(pm), Number(co2)),
@@ -1011,6 +1314,7 @@ export async function runStudentProgram({
     },
     int: (v) => Math.trunc(Number(v) || 0),
     float: (v) => Number(v) || 0,
+    bool: (v) => Boolean(v),
     round: (v, d = 0) => {
       const f = 10 ** Number(d);
       return Math.round(Number(v) * f) / f;
@@ -1028,6 +1332,8 @@ export async function runStudentProgram({
     "__pySlice",
     "__pyFmt",
     "__isAborted",
+    "__waitIfPaused",
+    "__maxLoopSteps",
     "__yieldTick"
   ];
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -1039,7 +1345,7 @@ export async function runStudentProgram({
       `"use strict";\nlet __loopGuard = 0;\n${jsBody}`
     );
   } catch (err) {
-    onError(`Lỗi cú pháp Python: ${err.message}`);
+    onError(formatFriendlyPythonError(err, curLine), { lineNo: curLine, blockId: curBlockId });
     return null;
   }
 
@@ -1049,14 +1355,20 @@ export async function runStudentProgram({
       __pySlice,
       __pyFmt,
       isAborted,
+      waitIfPaused,
+      Math.max(100, Number(maxLoopSteps) || 40000),
       () => advanceSeconds(0.05)
     );
+    if (world.totalTicks === 0 && !isAborted()) {
+      world.step(0.01);
+      world.step(0.01);
+    }
     flushFrames();
     const summary = world.buildSummary();
     onDone(summary);
     return summary;
   } catch (err) {
-    onError(err?.message || "Lỗi thực thi chương trình Python.");
+    onError(formatFriendlyPythonError(err, curLine), { lineNo: curLine, blockId: curBlockId });
     return null;
   }
 }

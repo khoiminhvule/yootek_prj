@@ -51,7 +51,8 @@ const StimulusSchema = z.object({
   co2: z.number().min(400).max(5000).optional(),
   temp: z.number().min(0).max(50).optional(),
   humidity: z.number().min(20).max(100).optional(),
-  buttonPress: z.boolean().optional()
+  buttonPress: z.boolean().optional(),
+  dragging: z.boolean().optional()
 });
 
 export function createDioramasRouter({
@@ -822,7 +823,8 @@ export function createDioramasRouter({
             ...(body.co2 !== undefined ? { co2: body.co2, ai2Volts: co2ToVolts(body.co2) } : {}),
             ...(body.temp !== undefined ? { temp: body.temp, ai3Volts: tempCToVolts(body.temp) } : {}),
             ...(body.humidity !== undefined ? { humidity: body.humidity } : {}),
-            ...(body.buttonPress !== undefined ? { buttonPress: body.buttonPress } : {})
+            ...(body.buttonPress !== undefined ? { buttonPress: body.buttonPress } : {}),
+            ...(body.dragging !== undefined ? { dragging: body.dragging } : {})
           }
         });
         return res.status(202).json({

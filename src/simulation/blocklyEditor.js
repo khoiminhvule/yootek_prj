@@ -2,6 +2,7 @@ import * as Blockly from "blockly";
 import { escapeHtml } from "../api/client.js";
 import { DEFAULT_STARTER_BLOCKS } from "../data/scenario11.js";
 import { icon } from "../icons.js";
+import { getTheme, onThemeChange } from "../theme.js";
 
 export const DEFAULT_THRESHOLDS = {
   pm25Warn: 100,
@@ -12,11 +13,9 @@ export const DEFAULT_THRESHOLDS = {
   lcdLine1: "Tram Quan Trac"
 };
 
-const SIM_DISCLAIMER_TEXT =
-  "Lưu ý: Các ngưỡng số (100/1.000 và 150/1.500) là ngưỡng thiết lập phục vụ thực hành mô phỏng, không phải tiêu chuẩn an toàn chung.";
-
 let blocksRegistered = false;
-let scratchThemeInstance = null;
+let scratchThemeLight = null;
+let scratchThemeDark = null;
 let activeSendGreetingCb = null;
 
 class FieldActionButton extends Blockly.Field {
@@ -73,173 +72,152 @@ class FieldActionButton extends Blockly.Field {
   }
 }
 
-function getScratchTheme() {
-  if (scratchThemeInstance) return scratchThemeInstance;
-  scratchThemeInstance = Blockly.Theme.defineTheme("scratch_stem", {
+const SHARED_BLOCK_STYLES = {
+  events_blocks: {
+    colourPrimary: "#FFBF00",
+    colourSecondary: "#E6AC00",
+    colourTertiary: "#CC9900",
+    hat: "cap"
+  },
+  control_blocks: {
+    colourPrimary: "#FFAB19",
+    colourSecondary: "#EC9C13",
+    colourTertiary: "#CF8B17"
+  },
+  sensor_blocks: {
+    colourPrimary: "#5CB1D6",
+    colourSecondary: "#47A8D1",
+    colourTertiary: "#2E8EB8"
+  },
+  display_blocks: {
+    colourPrimary: "#9966FF",
+    colourSecondary: "#855CD6",
+    colourTertiary: "#774DCB"
+  },
+  operator_blocks: {
+    colourPrimary: "#59C059",
+    colourSecondary: "#46B946",
+    colourTertiary: "#389438"
+  },
+  sound_blocks: {
+    colourPrimary: "#CF63CF",
+    colourSecondary: "#C94FC9",
+    colourTertiary: "#BD42BD"
+  }
+};
+
+const SHARED_CATEGORY_STYLES = {
+  events_category: { colour: "#FFBF00" },
+  control_category: { colour: "#FFAB19" },
+  sensor_category: { colour: "#5CB1D6" },
+  display_category: { colour: "#9966FF" },
+  operator_category: { colour: "#59C059" },
+  sound_category: { colour: "#CF63CF" }
+};
+
+function getScratchTheme(mode = getTheme()) {
+  if (mode === "dark") {
+    if (scratchThemeDark) return scratchThemeDark;
+    scratchThemeDark = Blockly.Theme.defineTheme("scratch_stem_dark", {
+      base: Blockly.Themes.Zelos,
+      startHats: true,
+      fontStyle: {
+        family: '"Nunito", "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+        weight: "700",
+        size: 14
+      },
+      blockStyles: SHARED_BLOCK_STYLES,
+      categoryStyles: SHARED_CATEGORY_STYLES,
+      componentStyles: {
+        workspaceBackgroundColour: "#191e31",
+        toolboxBackgroundColour: "#141829",
+        toolboxForegroundColour: "#e5e7eb",
+        flyoutBackgroundColour: "#212740",
+        flyoutForegroundColour: "#e5e7eb",
+        flyoutOpacity: 0.96,
+        scrollbarColour: "#3b466b",
+        scrollbarOpacity: 0.85,
+        insertionMarkerColour: "#38bdf8",
+        insertionMarkerOpacity: 0.3
+      }
+    });
+    return scratchThemeDark;
+  }
+  if (scratchThemeLight) return scratchThemeLight;
+  scratchThemeLight = Blockly.Theme.defineTheme("scratch_stem_light", {
     base: Blockly.Themes.Zelos,
     startHats: true,
     fontStyle: {
-      family: '"Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+      family: '"Nunito", "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       weight: "700",
-      size: 15
+      size: 14
     },
-    blockStyles: {
-      events_blocks: {
-        colourPrimary: "#FFBF00",
-        colourSecondary: "#E6AC00",
-        colourTertiary: "#CC9900",
-        hat: "cap"
-      },
-      control_blocks: {
-        colourPrimary: "#FFAB19",
-        colourSecondary: "#EC9C13",
-        colourTertiary: "#CF8B17"
-      },
-      sensor_blocks: {
-        colourPrimary: "#5CB1D6",
-        colourSecondary: "#47A8D1",
-        colourTertiary: "#2E8EB8"
-      },
-      display_blocks: {
-        colourPrimary: "#9966FF",
-        colourSecondary: "#855CD6",
-        colourTertiary: "#774DCB"
-      },
-      operator_blocks: {
-        colourPrimary: "#59C059",
-        colourSecondary: "#46B946",
-        colourTertiary: "#389438"
-      },
-      sound_blocks: {
-        colourPrimary: "#CF63CF",
-        colourSecondary: "#C94FC9",
-        colourTertiary: "#BD42BD"
-      }
-    },
-    categoryStyles: {
-      events_category: { colour: "#FFBF00" },
-      control_category: { colour: "#FFAB19" },
-      sensor_category: { colour: "#5CB1D6" },
-      display_category: { colour: "#9966FF" },
-      operator_category: { colour: "#59C059" },
-      sound_category: { colour: "#CF63CF" }
-    },
+    blockStyles: SHARED_BLOCK_STYLES,
+    categoryStyles: SHARED_CATEGORY_STYLES,
     componentStyles: {
-      workspaceBackgroundColour: "#F8FAFC",
-      toolboxBackgroundColour: "#FFFFFF",
-      toolboxForegroundColour: "#1E293B",
-      flyoutBackgroundColour: "#F1F5F9",
-      flyoutForegroundColour: "#0F172A",
+      workspaceBackgroundColour: "#FAF7F2",
+      toolboxBackgroundColour: "#FFFDF9",
+      toolboxForegroundColour: "#262320",
+      flyoutBackgroundColour: "#F5F0E8",
+      flyoutForegroundColour: "#262320",
       flyoutOpacity: 0.96,
-      scrollbarColour: "#CBD5E1",
-      scrollbarOpacity: 0.75,
-      insertionMarkerColour: "#0F172A",
+      scrollbarColour: "#D5CCC0",
+      scrollbarOpacity: 0.85,
+      insertionMarkerColour: "#0284C7",
       insertionMarkerOpacity: 0.25
     }
   });
-  return scratchThemeInstance;
+  return scratchThemeLight;
 }
+
+const OP_CHOICES = [
+  [">", ">"],
+  ["<", "<"],
+  ["≥", ">="],
+  ["≤", "<="],
+  ["=", "=="]
+];
 
 function ensureScratchBlocksRegistered() {
   if (blocksRegistered) return;
   blocksRegistered = true;
 
+  // 1. Sự kiện
   Blockly.Blocks["stem_when_run"] = {
     init() {
       this.appendDummyInput().appendField("khi bấm ▶ chạy");
       this.setNextStatement(true, null);
       this.setStyle("events_blocks");
-      this.setTooltip("Bắt đầu chạy chương trình khi bấm nút Chạy thử chương trình.");
+      this.setTooltip("Điểm bắt đầu chương trình khi em nhấn nút Chạy thử.");
     }
   };
 
+  // 2. Điều khiển
   Blockly.Blocks["stem_repeat_loop"] = {
     init() {
       this.appendDummyInput()
         .appendField("lặp trong")
         .appendField(new Blockly.FieldNumber(60, 1, 300, 1), "DURATION")
-        .appendField("giây, mỗi bước")
-        .appendField(new Blockly.FieldNumber(0.5, 0.1, 5, 0.1), "STEP")
         .appendField("giây");
       this.appendStatementInput("DO").setCheck(null);
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("control_blocks");
-      this.setTooltip("Lặp lại các khối lệnh bên trong theo chu kỳ bước thời gian mô phỏng.");
+      this.setTooltip("Lặp lại các lệnh bên trong cho đến hết thời gian chọn.");
     }
   };
 
-  Blockly.Blocks["stem_read_sensors"] = {
-    init() {
-      this.appendDummyInput().appendField("đọc cảm biến: PM2.5, CO₂, nhiệt độ, độ ẩm");
-      this.setPreviousStatement(true, null);
-      this.setNextStatement(true, null);
-      this.setStyle("sensor_blocks");
-      this.setTooltip("Đọc giá trị mới nhất từ 4 cảm biến và nút nhấn LCD.");
-    }
-  };
-
-  Blockly.Blocks["stem_cmp_pm25"] = {
+  Blockly.Blocks["stem_repeat_times"] = {
     init() {
       this.appendDummyInput()
-        .appendField("PM2.5 >")
-        .appendField(new Blockly.FieldNumber(100, 0, 500, 1), "THRESHOLD");
-      this.setOutput(true, "Boolean");
-      this.setInputsInline(true);
-      this.setStyle("operator_blocks");
-      this.setTooltip("Kiểm tra bụi mịn PM2.5 (µg/m³) vượt ngưỡng.");
-    }
-  };
-
-  Blockly.Blocks["stem_cmp_co2"] = {
-    init() {
-      this.appendDummyInput()
-        .appendField("CO₂ >")
-        .appendField(new Blockly.FieldNumber(1000, 400, 5000, 10), "THRESHOLD");
-      this.setOutput(true, "Boolean");
-      this.setInputsInline(true);
-      this.setStyle("operator_blocks");
-      this.setTooltip("Kiểm tra khí CO₂ (ppm) vượt ngưỡng.");
-    }
-  };
-
-  Blockly.Blocks["stem_cmp_temp"] = {
-    init() {
-      this.appendDummyInput()
-        .appendField("Nhiệt độ >")
-        .appendField(new Blockly.FieldNumber(32, 0, 50, 0.5), "THRESHOLD")
-        .appendField("°C");
-      this.setOutput(true, "Boolean");
-      this.setInputsInline(true);
-      this.setStyle("operator_blocks");
-      this.setTooltip("Kiểm tra nhiệt độ (°C) vượt ngưỡng bật quạt.");
-    }
-  };
-
-  Blockly.Blocks["stem_if_warn"] = {
-    init() {
-      this.appendValueInput("COND_PM").setCheck("Boolean").appendField("nếu (Cảnh báo)");
-      this.appendValueInput("COND_CO2").setCheck("Boolean").appendField("hoặc");
-      this.appendValueInput("COND_TEMP").setCheck("Boolean").appendField("hoặc");
+        .appendField("lặp lại")
+        .appendField(new Blockly.FieldNumber(10, 1, 500, 1), "TIMES")
+        .appendField("lần");
       this.appendStatementInput("DO").setCheck(null);
-      this.setInputsInline(false);
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("control_blocks");
-      this.setTooltip(SIM_DISCLAIMER_TEXT);
-    }
-  };
-
-  Blockly.Blocks["stem_if_danger"] = {
-    init() {
-      this.appendValueInput("COND_PM").setCheck("Boolean").appendField("nếu (Nguy hại)");
-      this.appendValueInput("COND_CO2").setCheck("Boolean").appendField("hoặc");
-      this.appendStatementInput("DO").setCheck(null);
-      this.setInputsInline(false);
-      this.setPreviousStatement(true, null);
-      this.setNextStatement(true, null);
-      this.setStyle("control_blocks");
-      this.setTooltip("Ngưỡng Nguy hại phải lớn hơn ngưỡng Cảnh báo. Tự tắt còi khi không khí an toàn.");
+      this.setTooltip("Lặp lại các lệnh bên trong theo số lần cố định.");
     }
   };
 
@@ -252,10 +230,172 @@ function ensureScratchBlocksRegistered() {
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("control_blocks");
-      this.setTooltip("Khối điều kiện: chỉ chạy các lệnh bên trong khi điều kiện đúng.");
+      this.setTooltip("Chỉ thực hiện các lệnh bên trong khi điều kiện đúng.");
     }
   };
 
+  Blockly.Blocks["stem_if_else"] = {
+    init() {
+      this.appendValueInput("COND").setCheck("Boolean").appendField("nếu");
+      this.appendDummyInput().appendField("thì");
+      this.appendStatementInput("DO").setCheck(null);
+      this.appendDummyInput().appendField("ngược lại");
+      this.appendStatementInput("ELSE").setCheck(null);
+      this.setInputsInline(true);
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("control_blocks");
+      this.setTooltip("Nếu điều kiện đúng thì chạy nhánh trên, sai thì chạy nhánh ngược lại.");
+    }
+  };
+
+  Blockly.Blocks["stem_wait"] = {
+    init() {
+      this.appendDummyInput()
+        .appendField("chờ")
+        .appendField(new Blockly.FieldNumber(0.5, 0.1, 30, 0.1), "SECONDS")
+        .appendField("giây");
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("control_blocks");
+      this.setTooltip("Tạm dừng một nhịp trước khi chạy lệnh tiếp theo.");
+    }
+  };
+
+  // 3. Cảm biến
+  Blockly.Blocks["stem_read_sensors"] = {
+    init() {
+      this.appendDummyInput().appendField("đọc cảm biến: PM2.5, CO₂, nhiệt độ, độ ẩm");
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("sensor_blocks");
+      this.setTooltip("Cập nhật số đo mới nhất từ các cảm biến trên trạm.");
+    }
+  };
+
+  Blockly.Blocks["stem_sensor_val"] = {
+    init() {
+      this.appendDummyInput().appendField(
+        new Blockly.FieldDropdown([
+          ["giá trị PM2.5", "PM25"],
+          ["giá trị CO₂", "CO2"],
+          ["nhiệt độ (°C)", "TEMP"],
+          ["độ ẩm (%)", "HUM"],
+          ["chỉ số AQI", "AQI"]
+        ]),
+        "SENSOR"
+      );
+      this.setOutput(true, "Number");
+      this.setStyle("sensor_blocks");
+      this.setTooltip("Lấy số đo trực tiếp của cảm biến để đưa vào phép so sánh.");
+    }
+  };
+
+  Blockly.Blocks["stem_button_pressed"] = {
+    init() {
+      this.appendDummyInput().appendField("nút nhấn đang được bấm?");
+      this.setOutput(true, "Boolean");
+      this.setStyle("sensor_blocks");
+      this.setTooltip("Đúng (True) khi nút chuyển trang trên trạm đang được nhấn.");
+    }
+  };
+
+  // 4. Toán tử
+  Blockly.Blocks["stem_number_lit"] = {
+    init() {
+      this.appendDummyInput().appendField(new Blockly.FieldNumber(100, -1000, 10000, 1), "NUM");
+      this.setOutput(true, "Number");
+      this.setStyle("operator_blocks");
+    }
+  };
+
+  Blockly.Blocks["stem_cmp_pm25"] = {
+    init() {
+      this.appendDummyInput()
+        .appendField("PM2.5")
+        .appendField(new Blockly.FieldDropdown(OP_CHOICES), "OP")
+        .appendField(new Blockly.FieldNumber(100, 0, 500, 1), "THRESHOLD");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("So sánh bụi mịn PM2.5 (µg/m³) với ngưỡng số.");
+    }
+  };
+
+  Blockly.Blocks["stem_cmp_co2"] = {
+    init() {
+      this.appendDummyInput()
+        .appendField("CO₂")
+        .appendField(new Blockly.FieldDropdown(OP_CHOICES), "OP")
+        .appendField(new Blockly.FieldNumber(1000, 400, 5000, 10), "THRESHOLD");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("So sánh khí CO₂ (ppm) với ngưỡng số.");
+    }
+  };
+
+  Blockly.Blocks["stem_cmp_temp"] = {
+    init() {
+      this.appendDummyInput()
+        .appendField("Nhiệt độ")
+        .appendField(new Blockly.FieldDropdown(OP_CHOICES), "OP")
+        .appendField(new Blockly.FieldNumber(32, 0, 50, 0.5), "THRESHOLD")
+        .appendField("°C");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("So sánh nhiệt độ (°C) với ngưỡng số.");
+    }
+  };
+
+  Blockly.Blocks["stem_cmp_number"] = {
+    init() {
+      this.appendValueInput("A").setCheck("Number");
+      this.appendDummyInput().appendField(new Blockly.FieldDropdown(OP_CHOICES), "OP");
+      this.appendValueInput("B").setCheck("Number");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("So sánh hai giá trị bất kỳ (ví dụ ghép khối cảm biến với một số).");
+    }
+  };
+
+  Blockly.Blocks["stem_logic_or"] = {
+    init() {
+      this.appendValueInput("A").setCheck("Boolean");
+      this.appendDummyInput().appendField("hoặc");
+      this.appendValueInput("B").setCheck("Boolean");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("Đúng nếu một trong hai điều kiện đúng.");
+    }
+  };
+
+  Blockly.Blocks["stem_logic_and"] = {
+    init() {
+      this.appendValueInput("A").setCheck("Boolean");
+      this.appendDummyInput().appendField("và");
+      this.appendValueInput("B").setCheck("Boolean");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("Đúng khi cả hai điều kiện cùng đúng.");
+    }
+  };
+
+  Blockly.Blocks["stem_logic_not"] = {
+    init() {
+      this.appendValueInput("A").setCheck("Boolean").appendField("không phải");
+      this.setOutput(true, "Boolean");
+      this.setInputsInline(true);
+      this.setStyle("operator_blocks");
+      this.setTooltip("Đảo ngược kết quả đúng/sai của điều kiện.");
+    }
+  };
+
+  // 5. Hiển thị & Thiết bị
   Blockly.Blocks["stem_set_fan"] = {
     init() {
       this.appendDummyInput()
@@ -270,7 +410,7 @@ function ensureScratchBlocksRegistered() {
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("display_blocks");
-      this.setTooltip("Điều khiển quạt thông gió ở cổng DO1.");
+      this.setTooltip("Bật hoặc tắt quạt thông gió (cổng DO1).");
     }
   };
 
@@ -284,29 +424,11 @@ function ensureScratchBlocksRegistered() {
           ]),
           "STATE"
         )
-        .appendField("đèn cảnh báo AQI");
+        .appendField("đèn cảnh báo");
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("display_blocks");
-      this.setTooltip("Điều khiển đèn cảnh báo AQI ở cổng DO2.");
-    }
-  };
-
-  Blockly.Blocks["stem_set_buzzer"] = {
-    init() {
-      this.appendDummyInput()
-        .appendField(
-          new Blockly.FieldDropdown([
-            ["bật", "ON"],
-            ["tắt", "OFF"]
-          ]),
-          "STATE"
-        )
-        .appendField("còi báo động");
-      this.setPreviousStatement(true, null);
-      this.setNextStatement(true, null);
-      this.setStyle("sound_blocks");
-      this.setTooltip("Điều khiển còi báo động ở cổng DO3.");
+      this.setTooltip("Bật hoặc tắt đèn cảnh báo không khí (cổng DO2).");
     }
   };
 
@@ -322,13 +444,81 @@ function ensureScratchBlocksRegistered() {
       this.appendDummyInput()
         .appendField("hiển thị LCD:")
         .appendField(textField, "LINE1")
-        .appendField("+ PM2.5 & CO₂")
+        .appendField("+")
+        .appendField(
+          new Blockly.FieldDropdown([
+            ["tự đổi trang theo nút", "AUTO"],
+            ["PM2.5 & CO₂", "ENV"],
+            ["Nhiệt độ & Độ ẩm", "TH"]
+          ]),
+          "MODE"
+        )
         .appendField(sendBtn, "SEND_BTN");
       this.setInputsInline(true);
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("display_blocks");
-      this.setTooltip("Sửa lời chào LCD trực tiếp trên khối và bấm ▶ để gửi ra Trạm 3D.");
+      this.setTooltip("Hiện dòng chào và số đo lên màn hình LCD 1602, bấm ▶ để gửi ra Trạm 3D.");
+    }
+  };
+
+  Blockly.Blocks["stem_lcd_custom"] = {
+    init() {
+      this.appendDummyInput()
+        .appendField("LCD dòng 1:")
+        .appendField(new Blockly.FieldTextInput("Xin chao", (v) => String(v ?? "").slice(0, 16)), "LINE1")
+        .appendField("dòng 2:")
+        .appendField(new Blockly.FieldTextInput("AQI: An toan", (v) => String(v ?? "").slice(0, 16)), "LINE2");
+      this.setInputsInline(true);
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("display_blocks");
+      this.setTooltip("Tự viết nội dung cho cả 2 dòng màn hình LCD 1602.");
+    }
+  };
+
+  // 6. Âm thanh
+  Blockly.Blocks["stem_set_buzzer"] = {
+    init() {
+      this.appendDummyInput()
+        .appendField(
+          new Blockly.FieldDropdown([
+            ["bật", "ON"],
+            ["tắt", "OFF"]
+          ]),
+          "STATE"
+        )
+        .appendField("còi báo động");
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("sound_blocks");
+      this.setTooltip("Bật hoặc tắt còi báo động (cổng DO3).");
+    }
+  };
+
+  // Non-toolbox compatibility blocks in case older saved states exist
+  Blockly.Blocks["stem_if_warn"] = {
+    init() {
+      this.appendValueInput("COND_PM").setCheck("Boolean").appendField("nếu");
+      this.appendValueInput("COND_CO2").setCheck("Boolean").appendField("hoặc");
+      this.appendValueInput("COND_TEMP").setCheck("Boolean").appendField("hoặc");
+      this.appendStatementInput("DO").setCheck(null);
+      this.setInputsInline(false);
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("control_blocks");
+    }
+  };
+
+  Blockly.Blocks["stem_if_danger"] = {
+    init() {
+      this.appendValueInput("COND_PM").setCheck("Boolean").appendField("nếu");
+      this.appendValueInput("COND_CO2").setCheck("Boolean").appendField("hoặc");
+      this.appendStatementInput("DO").setCheck(null);
+      this.setInputsInline(false);
+      this.setPreviousStatement(true, null);
+      this.setNextStatement(true, null);
+      this.setStyle("control_blocks");
     }
   };
 
@@ -346,7 +536,6 @@ function ensureScratchBlocksRegistered() {
       this.setPreviousStatement(true, null);
       this.setNextStatement(true, null);
       this.setStyle("display_blocks");
-      this.setTooltip("Chọn bật để hiển thị câu lời chào trên dòng 1 màn hình LCD.");
     }
   };
 }
@@ -366,36 +555,53 @@ const SCRATCH_TOOLBOX = {
       categorystyle: "control_category",
       contents: [
         { kind: "block", type: "stem_repeat_loop" },
+        { kind: "block", type: "stem_repeat_times" },
         { kind: "block", type: "stem_if_simple" },
-        { kind: "block", type: "stem_if_warn" },
-        { kind: "block", type: "stem_if_danger" }
+        { kind: "block", type: "stem_if_else" },
+        { kind: "block", type: "stem_wait" }
       ]
     },
     {
       kind: "category",
       name: "Cảm biến",
       categorystyle: "sensor_category",
-      contents: [{ kind: "block", type: "stem_read_sensors" }]
-    },
-    {
-      kind: "category",
-      name: "Toán tử",
-      categorystyle: "operator_category",
       contents: [
-        { kind: "block", type: "stem_cmp_pm25" },
-        { kind: "block", type: "stem_cmp_co2" },
-        { kind: "block", type: "stem_cmp_temp" }
+        { kind: "block", type: "stem_read_sensors" },
+        { kind: "block", type: "stem_sensor_val" },
+        { kind: "block", type: "stem_button_pressed" }
       ]
     },
     {
       kind: "category",
-      name: "Hiển thị",
+      name: "So sánh & Logic",
+      categorystyle: "operator_category",
+      contents: [
+        { kind: "block", type: "stem_cmp_pm25" },
+        { kind: "block", type: "stem_cmp_co2" },
+        { kind: "block", type: "stem_cmp_temp" },
+        {
+          kind: "block",
+          type: "stem_cmp_number",
+          inputs: {
+            A: { block: { type: "stem_sensor_val", fields: { SENSOR: "PM25" } } },
+            B: { shadow: { type: "stem_number_lit", fields: { NUM: 100 } } }
+          }
+        },
+        { kind: "block", type: "stem_logic_and" },
+        { kind: "block", type: "stem_logic_or" },
+        { kind: "block", type: "stem_logic_not" },
+        { kind: "block", type: "stem_number_lit" }
+      ]
+    },
+    {
+      kind: "category",
+      name: "Thiết bị & LCD",
       categorystyle: "display_category",
       contents: [
         { kind: "block", type: "stem_set_fan" },
         { kind: "block", type: "stem_set_led" },
         { kind: "block", type: "stem_lcd_display" },
-        { kind: "block", type: "stem_lcd_greeting_toggle" }
+        { kind: "block", type: "stem_lcd_custom" }
       ]
     },
     {
@@ -410,64 +616,132 @@ const SCRATCH_TOOLBOX = {
 export function buildStarterWorkspaceState(thresholds = {}, blockCfg = {}) {
   const th = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const cfg = { ...DEFAULT_STARTER_BLOCKS, ...blockCfg };
+  const pmStop = Math.max(0, Number(th.pm25Warn) - 20);
+  const co2Stop = Math.max(400, Number(th.co2Warn) - 150);
+  const tempStop = Math.max(0, Number(th.tempFan) - 2);
 
-  const loopDoStatements = {
-    block: {
-      type: "stem_read_sensors",
-      next: {
+  const fanWarnCond = {
+    type: "stem_logic_or",
+    inputs: {
+      A: {
+        block: { type: "stem_cmp_pm25", fields: { OP: ">", THRESHOLD: Number(th.pm25Warn) } }
+      },
+      B: {
         block: {
-          type: "stem_if_warn",
+          type: "stem_logic_or",
           inputs: {
-            COND_PM: {
-              block: { type: "stem_cmp_pm25", fields: { THRESHOLD: Number(th.pm25Warn) } }
+            A: {
+              block: { type: "stem_cmp_co2", fields: { OP: ">", THRESHOLD: Number(th.co2Warn) } }
             },
-            COND_CO2: {
-              block: { type: "stem_cmp_co2", fields: { THRESHOLD: Number(th.co2Warn) } }
+            B: {
+              block: { type: "stem_cmp_temp", fields: { OP: ">", THRESHOLD: Number(th.tempFan) } }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const fanSafeCond = {
+    type: "stem_logic_and",
+    inputs: {
+      A: {
+        block: { type: "stem_cmp_pm25", fields: { OP: "<", THRESHOLD: pmStop } }
+      },
+      B: {
+        block: {
+          type: "stem_logic_and",
+          inputs: {
+            A: {
+              block: { type: "stem_cmp_co2", fields: { OP: "<", THRESHOLD: co2Stop } }
             },
-            COND_TEMP: {
-              block: { type: "stem_cmp_temp", fields: { THRESHOLD: Number(th.tempFan) } }
-            },
+            B: {
+              block: { type: "stem_cmp_temp", fields: { OP: "<", THRESHOLD: tempStop } }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  const dangerCond = {
+    type: "stem_logic_or",
+    inputs: {
+      A: {
+        block: { type: "stem_cmp_pm25", fields: { OP: ">", THRESHOLD: Number(th.pm25Danger) } }
+      },
+      B: {
+        block: { type: "stem_cmp_co2", fields: { OP: ">", THRESHOLD: Number(th.co2Danger) } }
+      }
+    }
+  };
+
+  const fanIfBlock = {
+    type: "stem_if_else",
+    inputs: {
+      COND: { block: fanWarnCond },
+      DO: {
+        block: {
+          type: "stem_set_fan",
+          fields: { STATE: cfg.enableFanOnWarn === false ? "OFF" : "ON" },
+          next: {
+            block: {
+              type: "stem_set_led",
+              fields: { STATE: cfg.enableLedOnWarn === false ? "OFF" : "ON" }
+            }
+          }
+        }
+      },
+      ELSE: {
+        block: {
+          type: "stem_if_simple",
+          inputs: {
+            COND: { block: fanSafeCond },
             DO: {
               block: {
                 type: "stem_set_fan",
-                fields: { STATE: cfg.enableFanOnWarn === false ? "OFF" : "ON" },
+                fields: { STATE: "OFF" },
                 next: {
                   block: {
                     type: "stem_set_led",
-                    fields: { STATE: cfg.enableLedOnWarn === false ? "OFF" : "ON" }
+                    fields: { STATE: "OFF" }
                   }
                 }
               }
             }
-          },
-          next: {
+          }
+        }
+      }
+    },
+    next: {
+      block: {
+        type: "stem_if_else",
+        inputs: {
+          COND: { block: dangerCond },
+          DO: {
             block: {
-              type: "stem_if_danger",
-              inputs: {
-                COND_PM: {
-                  block: { type: "stem_cmp_pm25", fields: { THRESHOLD: Number(th.pm25Danger) } }
-                },
-                COND_CO2: {
-                  block: { type: "stem_cmp_co2", fields: { THRESHOLD: Number(th.co2Danger) } }
-                },
-                DO: {
-                  block: {
-                    type: "stem_set_buzzer",
-                    fields: { STATE: cfg.enableBuzzerOnDanger === false ? "OFF" : "ON" }
-                  }
-                }
-              },
-              next: {
-                block: {
-                  type: "stem_lcd_display",
-                  fields: { LINE1: String(th.lcdLine1 || "Tram Quan Trac") },
-                  next: {
-                    block: {
-                      type: "stem_lcd_greeting_toggle",
-                      fields: { SHOW: cfg.lcdShowGreeting === false ? "OFF" : "ON" }
-                    }
-                  }
-                }
+              type: "stem_set_buzzer",
+              fields: { STATE: cfg.enableBuzzerOnDanger === false ? "OFF" : "ON" }
+            }
+          },
+          ELSE: {
+            block: {
+              type: "stem_set_buzzer",
+              fields: { STATE: "OFF" }
+            }
+          }
+        },
+        next: {
+          block: {
+            type: "stem_lcd_display",
+            fields: {
+              LINE1: String(th.lcdLine1 || "Tram Quan Trac"),
+              MODE: cfg.lcdShowGreeting === false ? "TH" : "AUTO"
+            },
+            next: {
+              block: {
+                type: "stem_wait",
+                fields: { SECONDS: Number(cfg.stepS ?? 0.5) }
               }
             }
           }
@@ -488,11 +762,17 @@ export function buildStarterWorkspaceState(thresholds = {}, blockCfg = {}) {
             block: {
               type: "stem_repeat_loop",
               fields: {
-                DURATION: Number(cfg.durationS ?? 60),
-                STEP: Number(cfg.stepS ?? 0.5)
+                DURATION: Number(cfg.durationS ?? 60)
               },
               inputs: {
-                DO: loopDoStatements
+                DO: {
+                  block: {
+                    type: "stem_read_sensors",
+                    next: {
+                      block: fanIfBlock
+                    }
+                  }
+                }
               }
             }
           }
@@ -502,26 +782,24 @@ export function buildStarterWorkspaceState(thresholds = {}, blockCfg = {}) {
   };
 }
 
-function cmpExpr(block) {
-  if (!block) return null;
-  const val = Number(block.getFieldValue("THRESHOLD"));
-  if (!Number.isFinite(val)) return null;
-  if (block.type === "stem_cmp_pm25") return `pm25 > ${val}`;
-  if (block.type === "stem_cmp_co2") return `co2 > ${val}`;
-  if (block.type === "stem_cmp_temp") return `t > ${val}`;
-  return null;
-}
-
 export function validateThresholds(thresholds = {}) {
   const th = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const errors = [];
-  if (Number(th.pm25Danger) <= Number(th.pm25Warn)) {
+  if (
+    Number.isFinite(Number(th.pm25Warn)) &&
+    Number.isFinite(Number(th.pm25Danger)) &&
+    Number(th.pm25Danger) <= Number(th.pm25Warn)
+  ) {
     errors.push({
       field: "pm25Danger",
       msg: `Ngưỡng PM2.5 Nguy hại (${th.pm25Danger}) phải lớn hơn ngưỡng Cảnh báo (${th.pm25Warn}).`
     });
   }
-  if (Number(th.co2Danger) <= Number(th.co2Warn)) {
+  if (
+    Number.isFinite(Number(th.co2Warn)) &&
+    Number.isFinite(Number(th.co2Danger)) &&
+    Number(th.co2Danger) <= Number(th.co2Warn)
+  ) {
     errors.push({
       field: "co2Danger",
       msg: `Ngưỡng CO₂ Nguy hại (${th.co2Danger}) phải lớn hơn ngưỡng Cảnh báo (${th.co2Warn}).`
@@ -534,8 +812,7 @@ function collectBlocksInSubtree(root, out = []) {
   if (!root) return out;
   out.push(root);
   for (const input of root.inputList || []) {
-    const conn = input.connection;
-    const child = conn?.targetBlock?.();
+    const child = input.connection?.targetBlock?.();
     if (child) collectBlocksInSubtree(child, out);
   }
   const next = root.getNextBlock?.();
@@ -545,96 +822,126 @@ function collectBlocksInSubtree(root, out = []) {
 
 function getPreferredProgramRoot(workspace) {
   const tops = workspace.getTopBlocks(true);
-  const whenRun = tops.find((b) => b.type === "stem_when_run");
-  if (whenRun) return whenRun;
-  const loop = tops.find((b) => b.type === "stem_repeat_loop");
-  if (loop) return loop;
-  return tops[0] || null;
+  return tops.find((b) => b.type === "stem_when_run") || null;
+}
+
+function findTaggedComparisons(activeBlocks) {
+  const pmGt = activeBlocks.filter(
+    (b) => b.type === "stem_cmp_pm25" && (b.getFieldValue("OP") || ">") === ">"
+  );
+  const co2Gt = activeBlocks.filter(
+    (b) => b.type === "stem_cmp_co2" && (b.getFieldValue("OP") || ">") === ">"
+  );
+  const tempGt = activeBlocks.filter(
+    (b) => b.type === "stem_cmp_temp" && (b.getFieldValue("OP") || ">") === ">"
+  );
+  return {
+    pmWarnBlock: pmGt[0] || null,
+    pmDangerBlock: pmGt[1] || null,
+    co2WarnBlock: co2Gt[0] || null,
+    co2DangerBlock: co2Gt[1] || null,
+    tempFanBlock: tempGt[0] || null
+  };
 }
 
 export function extractFromWorkspace(workspace, prevThresholds = {}, prevBlocks = {}) {
   const thresholds = { ...DEFAULT_THRESHOLDS, ...prevThresholds };
   const blocksCfg = { ...DEFAULT_STARTER_BLOCKS, ...prevBlocks };
   const root = getPreferredProgramRoot(workspace);
-  const activeBlocks = root ? collectBlocksInSubtree(root) : workspace.getAllBlocks(false);
+  const activeBlocks = root ? collectBlocksInSubtree(root) : [];
+  const hints = [];
+
+  if (!root) {
+    return {
+      thresholds,
+      blocks: blocksCfg,
+      errors: [
+        {
+          field: "root",
+          msg: 'Chưa có khối "khi bấm ▶ chạy". Em hãy kéo khối màu vàng này ra khung lập trình nhé!'
+        }
+      ],
+      hints
+    };
+  }
 
   const loopBlock = activeBlocks.find((b) => b.type === "stem_repeat_loop");
   if (loopBlock) {
     const dur = Number(loopBlock.getFieldValue("DURATION"));
-    const step = Number(loopBlock.getFieldValue("STEP"));
     if (Number.isFinite(dur) && dur >= 1) blocksCfg.durationS = dur;
-    if (Number.isFinite(step) && step >= 0.1) blocksCfg.stepS = step;
+  }
+  const waitBlock = activeBlocks.find((b) => b.type === "stem_wait");
+  if (waitBlock) {
+    const sec = Number(waitBlock.getFieldValue("SECONDS"));
+    if (Number.isFinite(sec) && sec >= 0.1) blocksCfg.stepS = sec;
   }
 
-  const warnBlock = activeBlocks.find((b) => b.type === "stem_if_warn");
-  if (warnBlock) {
-    const pmB = warnBlock.getInputTargetBlock("COND_PM");
-    const co2B = warnBlock.getInputTargetBlock("COND_CO2");
-    const tempB = warnBlock.getInputTargetBlock("COND_TEMP");
-    if (pmB && pmB.type === "stem_cmp_pm25") {
-      const v = Number(pmB.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.pm25Warn = v;
-    }
-    if (co2B && co2B.type === "stem_cmp_co2") {
-      const v = Number(co2B.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.co2Warn = v;
-    }
-    if (tempB && tempB.type === "stem_cmp_temp") {
-      const v = Number(tempB.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.tempFan = v;
-    }
-    const warnBody = collectStatementChain(warnBlock.getInputTargetBlock("DO"));
-    const fanBlock = warnBody.find((b) => b.type === "stem_set_fan");
-    const ledBlock = warnBody.find((b) => b.type === "stem_set_led");
-    blocksCfg.enableFanOnWarn = fanBlock ? fanBlock.getFieldValue("STATE") !== "OFF" : false;
-    blocksCfg.enableLedOnWarn = ledBlock ? ledBlock.getFieldValue("STATE") !== "OFF" : false;
-  } else {
-    const cmpPm = activeBlocks.find((b) => b.type === "stem_cmp_pm25");
-    if (cmpPm) {
-      const v = Number(cmpPm.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.pm25Warn = v;
-    }
-    const cmpCo2 = activeBlocks.find((b) => b.type === "stem_cmp_co2");
-    if (cmpCo2) {
-      const v = Number(cmpCo2.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.co2Warn = v;
-    }
-    const cmpTemp = activeBlocks.find((b) => b.type === "stem_cmp_temp");
-    if (cmpTemp) {
-      const v = Number(cmpTemp.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.tempFan = v;
-    }
+  const cmpTags = findTaggedComparisons(activeBlocks);
+  const hasPmWarn = Boolean(cmpTags.pmWarnBlock);
+  const hasPmDanger = Boolean(cmpTags.pmDangerBlock);
+  const hasCo2Warn = Boolean(cmpTags.co2WarnBlock);
+  const hasCo2Danger = Boolean(cmpTags.co2DangerBlock);
+
+  if (cmpTags.pmWarnBlock) {
+    const v = Number(cmpTags.pmWarnBlock.getFieldValue("THRESHOLD"));
+    if (Number.isFinite(v)) thresholds.pm25Warn = v;
+  }
+  if (cmpTags.pmDangerBlock) {
+    const v = Number(cmpTags.pmDangerBlock.getFieldValue("THRESHOLD"));
+    if (Number.isFinite(v)) thresholds.pm25Danger = v;
+  }
+  if (cmpTags.co2WarnBlock) {
+    const v = Number(cmpTags.co2WarnBlock.getFieldValue("THRESHOLD"));
+    if (Number.isFinite(v)) thresholds.co2Warn = v;
+  }
+  if (cmpTags.co2DangerBlock) {
+    const v = Number(cmpTags.co2DangerBlock.getFieldValue("THRESHOLD"));
+    if (Number.isFinite(v)) thresholds.co2Danger = v;
+  }
+  if (cmpTags.tempFanBlock) {
+    const v = Number(cmpTags.tempFanBlock.getFieldValue("THRESHOLD"));
+    if (Number.isFinite(v)) thresholds.tempFan = v;
   }
 
-  const dangerBlock = activeBlocks.find((b) => b.type === "stem_if_danger");
-  if (dangerBlock) {
-    const pmB = dangerBlock.getInputTargetBlock("COND_PM");
-    const co2B = dangerBlock.getInputTargetBlock("COND_CO2");
-    if (pmB && pmB.type === "stem_cmp_pm25") {
-      const v = Number(pmB.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.pm25Danger = v;
-    }
-    if (co2B && co2B.type === "stem_cmp_co2") {
-      const v = Number(co2B.getFieldValue("THRESHOLD"));
-      if (Number.isFinite(v)) thresholds.co2Danger = v;
-    }
-    const dangerBody = collectStatementChain(dangerBlock.getInputTargetBlock("DO"));
-    const buzzerBlock = dangerBody.find((b) => b.type === "stem_set_buzzer");
-    blocksCfg.enableBuzzerOnDanger = buzzerBlock
-      ? buzzerBlock.getFieldValue("STATE") !== "OFF"
-      : false;
-  }
-
-  const lcdBlock = activeBlocks.find((b) => b.type === "stem_lcd_display");
+  const lcdBlock = activeBlocks.find(
+    (b) => b.type === "stem_lcd_display" || b.type === "stem_lcd_custom"
+  );
   if (lcdBlock) {
     const rawLine1 = String(lcdBlock.getFieldValue("LINE1") ?? "").slice(0, 32);
     thresholds.lcdLine1 = rawLine1.trim() ? rawLine1 : "Tram Quan Trac";
+    const lcdMode = lcdBlock.getFieldValue("MODE");
+    blocksCfg.lcdShowGreeting = lcdMode ? lcdMode !== "TH" : true;
   }
 
-  const greetingToggle = activeBlocks.find((b) => b.type === "stem_lcd_greeting_toggle");
-  blocksCfg.lcdShowGreeting = greetingToggle
-    ? greetingToggle.getFieldValue("SHOW") !== "OFF"
-    : Boolean(lcdBlock);
+  // Only enforce danger > warn validation when both thresholds exist in the program
+  const thresholdValidation = validateThresholds({
+    pm25Warn: hasPmWarn && hasPmDanger ? thresholds.pm25Warn : 100,
+    pm25Danger: hasPmWarn && hasPmDanger ? thresholds.pm25Danger : 150,
+    co2Warn: hasCo2Warn && hasCo2Danger ? thresholds.co2Warn : 1000,
+    co2Danger: hasCo2Warn && hasCo2Danger ? thresholds.co2Danger : 1500
+  });
+
+  // Check for disconnected blocks & incomplete condition slots
+  const topBlocks = workspace.getTopBlocks(true);
+  const orphanTops = topBlocks.filter((b) => b.id !== root.id && !b.isShadow?.());
+  if (orphanTops.length > 0) {
+    hints.push({
+      blockIds: orphanTops.map((b) => b.id),
+      msg: 'Có khối lệnh đang nằm rời bên ngoài, chưa nối vào "khi bấm ▶ chạy" nên sẽ chưa chạy.'
+    });
+  }
+
+  const emptyCondBlocks = activeBlocks.filter(
+    (b) =>
+      (b.type === "stem_if_simple" || b.type === "stem_if_else") &&
+      !b.getInputTargetBlock("COND")
+  );
+  if (emptyCondBlocks.length > 0) {
+    hints.push({
+      blockIds: emptyCondBlocks.map((b) => b.id),
+      msg: 'Khối "nếu ... thì" chưa có khối điều kiện màu xanh lá ở bên trong.'
+    });
+  }
 
   blocksCfg.pmWarn = thresholds.pm25Warn;
   blocksCfg.pmDanger = thresholds.pm25Danger;
@@ -645,8 +952,71 @@ export function extractFromWorkspace(workspace, prevThresholds = {}, prevBlocks 
   return {
     thresholds,
     blocks: blocksCfg,
-    errors: validateThresholds(thresholds)
+    errors: thresholdValidation,
+    hints
   };
+}
+
+function valueToPython(block, { hasReadSensors = true } = {}) {
+  if (!block) return "0";
+  if (block.type === "stem_number_lit") {
+    const n = Number(block.getFieldValue("NUM"));
+    return Number.isFinite(n) ? String(n) : "0";
+  }
+  if (block.type === "stem_sensor_val") {
+    const s = block.getFieldValue("SENSOR") || "PM25";
+    if (s === "PM25") return hasReadSensors ? "pm25" : "doc_pm25()";
+    if (s === "CO2") return hasReadSensors ? "co2" : "doc_co2()";
+    if (s === "TEMP") return hasReadSensors ? "t" : "nhiet_do()";
+    if (s === "HUM") return hasReadSensors ? "h" : "do_am()";
+    if (s === "AQI") return hasReadSensors ? "aqi['score']" : "tinh_aqi(doc_pm25(), doc_co2())['score']";
+  }
+  return "0";
+}
+
+function cmpExpr(block, ctx = { hasReadSensors: true }) {
+  if (!block) return "False";
+  const opRaw = block.getFieldValue("OP") || ">";
+  const op = ["<", "<=", ">", ">=", "==", "!="].includes(opRaw) ? opRaw : ">";
+
+  if (block.type === "stem_cmp_pm25") {
+    const val = Number(block.getFieldValue("THRESHOLD"));
+    const lhs = ctx.hasReadSensors ? "pm25" : "doc_pm25()";
+    return Number.isFinite(val) ? `${lhs} ${op} ${val}` : "False";
+  }
+  if (block.type === "stem_cmp_co2") {
+    const val = Number(block.getFieldValue("THRESHOLD"));
+    const lhs = ctx.hasReadSensors ? "co2" : "doc_co2()";
+    return Number.isFinite(val) ? `${lhs} ${op} ${val}` : "False";
+  }
+  if (block.type === "stem_cmp_temp") {
+    const val = Number(block.getFieldValue("THRESHOLD"));
+    const lhs = ctx.hasReadSensors ? "t" : "nhiet_do()";
+    return Number.isFinite(val) ? `${lhs} ${op} ${val}` : "False";
+  }
+  if (block.type === "stem_cmp_number") {
+    const a = valueToPython(block.getInputTargetBlock("A"), ctx);
+    const b = valueToPython(block.getInputTargetBlock("B"), ctx);
+    return `(${a}) ${op} (${b})`;
+  }
+  if (block.type === "stem_button_pressed") {
+    return "doc_di(1) == 1";
+  }
+  if (block.type === "stem_logic_or") {
+    const a = cmpExpr(block.getInputTargetBlock("A"), ctx);
+    const b = cmpExpr(block.getInputTargetBlock("B"), ctx);
+    return `(${a} or ${b})`;
+  }
+  if (block.type === "stem_logic_and") {
+    const a = cmpExpr(block.getInputTargetBlock("A"), ctx);
+    const b = cmpExpr(block.getInputTargetBlock("B"), ctx);
+    return `(${a} and ${b})`;
+  }
+  if (block.type === "stem_logic_not") {
+    const a = cmpExpr(block.getInputTargetBlock("A"), ctx);
+    return `not (${a})`;
+  }
+  return "False";
 }
 
 function collectStatementChain(firstBlock) {
@@ -659,220 +1029,204 @@ function collectStatementChain(firstBlock) {
   return list;
 }
 
-function emitActuatorLine(block, indent, elseLines) {
-  if (block.type === "stem_set_fan") {
-    const on = block.getFieldValue("STATE") !== "OFF";
-    if (elseLines && on) elseLines.push(`${indent}quat(False)`);
-    return `${indent}quat(${on ? "True" : "False"})`;
+function emitActuatorPython(stmt, pad) {
+  if (stmt.type === "stem_set_fan") {
+    return `${pad}quat(${stmt.getFieldValue("STATE") !== "OFF" ? "True" : "False"})`;
   }
-  if (block.type === "stem_set_led") {
-    const on = block.getFieldValue("STATE") !== "OFF";
-    if (elseLines && on) elseLines.push(`${indent}den_canh_bao(False)`);
-    return `${indent}den_canh_bao(${on ? "True" : "False"})`;
+  if (stmt.type === "stem_set_led") {
+    return `${pad}den_canh_bao(${stmt.getFieldValue("STATE") !== "OFF" ? "True" : "False"})`;
   }
-  if (block.type === "stem_set_buzzer") {
-    const on = block.getFieldValue("STATE") !== "OFF";
-    if (elseLines && on) elseLines.push(`${indent}coi(False)`);
-    return `${indent}coi(${on ? "True" : "False"})`;
+  if (stmt.type === "stem_set_buzzer") {
+    return `${pad}coi(${stmt.getFieldValue("STATE") !== "OFF" ? "True" : "False"})`;
   }
   return null;
 }
 
-export function workspaceToPython(workspace, thresholds = {}, blocksCfg = {}) {
+function compileStatementChain(firstBlock, indentLevel, ctx, lines) {
+  const pad = "    ".repeat(indentLevel);
+  const chain = collectStatementChain(firstBlock);
+  if (chain.length === 0) {
+    lines.push(`${pad}pass`);
+    return;
+  }
+
+  for (const stmt of chain) {
+    if (ctx.instrumentBlocks) {
+      lines.push(`${pad}__trace(${JSON.stringify(stmt.id)})`);
+    }
+
+    if (stmt.type === "stem_repeat_loop") {
+      const dur = Math.max(1, Number(stmt.getFieldValue("DURATION") ?? 60));
+      lines.push(`${pad}while get_time() < ${dur}:`);
+      compileStatementChain(stmt.getInputTargetBlock("DO"), indentLevel + 1, ctx, lines);
+    } else if (stmt.type === "stem_repeat_times") {
+      const times = Math.max(1, Math.round(Number(stmt.getFieldValue("TIMES") ?? 10)));
+      const loopVar = `_i_${indentLevel}`;
+      lines.push(`${pad}for ${loopVar} in range(${times}):`);
+      compileStatementChain(stmt.getInputTargetBlock("DO"), indentLevel + 1, ctx, lines);
+    } else if (stmt.type === "stem_if_simple") {
+      const cond = cmpExpr(stmt.getInputTargetBlock("COND"), ctx);
+      lines.push(`${pad}if ${cond}:`);
+      compileStatementChain(stmt.getInputTargetBlock("DO"), indentLevel + 1, ctx, lines);
+    } else if (stmt.type === "stem_if_else") {
+      const cond = cmpExpr(stmt.getInputTargetBlock("COND"), ctx);
+      lines.push(`${pad}if ${cond}:`);
+      compileStatementChain(stmt.getInputTargetBlock("DO"), indentLevel + 1, ctx, lines);
+      lines.push(`${pad}else:`);
+      compileStatementChain(stmt.getInputTargetBlock("ELSE"), indentLevel + 1, ctx, lines);
+    } else if (stmt.type === "stem_wait") {
+      const sec = Math.max(0.05, Number(stmt.getFieldValue("SECONDS") ?? 0.5));
+      lines.push(`${pad}cho(${sec})`);
+    } else if (stmt.type === "stem_read_sensors") {
+      ctx.hasReadSensors = true;
+      lines.push(`${pad}pm25 = doc_pm25()`);
+      lines.push(`${pad}co2 = doc_co2()`);
+      lines.push(`${pad}t = nhiet_do()`);
+      lines.push(`${pad}h = do_am()`);
+      lines.push(`${pad}if doc_di(1) == 1:`);
+      lines.push(`${pad}    page = 1 - page`);
+      lines.push(`${pad}aqi = tinh_aqi(pm25, co2)`);
+      lines.push(
+        `${pad}print(f"t={get_time():.1f}s PM2.5={pm25:.1f} CO2={co2:.0f} T={t:.1f}C H={h:.0f}% AQI={aqi['score']}")`
+      );
+    } else if (stmt.type === "stem_set_fan" || stmt.type === "stem_set_led" || stmt.type === "stem_set_buzzer") {
+      lines.push(emitActuatorPython(stmt, pad));
+    } else if (stmt.type === "stem_lcd_display") {
+      const rawLine1 = String(stmt.getFieldValue("LINE1") ?? "Tram Quan Trac").slice(0, 16);
+      const mode = stmt.getFieldValue("MODE") || "AUTO";
+      const safeGreetingLit = JSON.stringify(rawLine1);
+      const pmExpr = ctx.hasReadSensors ? "pm25" : "doc_pm25()";
+      const co2Expr = ctx.hasReadSensors ? "co2" : "doc_co2()";
+      const tExpr = ctx.hasReadSensors ? "t" : "nhiet_do()";
+      const hExpr = ctx.hasReadSensors ? "h" : "do_am()";
+      const aqiLabelExpr = ctx.hasReadSensors ? "aqi['label']" : `tinh_aqi(${pmExpr}, ${co2Expr})['label']`;
+
+      if (mode === "ENV") {
+        lines.push(`${pad}man_hinh(${safeGreetingLit}, f"PM:{int(${pmExpr})} CO2:{int(${co2Expr})}")`);
+      } else if (mode === "TH") {
+        lines.push(`${pad}man_hinh(f"T:{${tExpr}:.1f}C H:{int(${hExpr})}%", f"AQI:{${aqiLabelExpr}}")`);
+      } else {
+        lines.push(`${pad}if page == 0:`);
+        lines.push(`${pad}    man_hinh(${safeGreetingLit}, f"PM:{int(${pmExpr})} CO2:{int(${co2Expr})}")`);
+        lines.push(`${pad}else:`);
+        lines.push(`${pad}    man_hinh(f"T:{${tExpr}:.1f}C H:{int(${hExpr})}%", f"AQI:{${aqiLabelExpr}}")`);
+      }
+    } else if (stmt.type === "stem_lcd_custom") {
+      const l1 = JSON.stringify(String(stmt.getFieldValue("LINE1") ?? "").slice(0, 16));
+      const l2 = JSON.stringify(String(stmt.getFieldValue("LINE2") ?? "").slice(0, 16));
+      lines.push(`${pad}man_hinh(${l1}, ${l2})`);
+    } else if (stmt.type === "stem_if_warn") {
+      const conds = ["COND_PM", "COND_CO2", "COND_TEMP"]
+        .map((inp) => stmt.getInputTargetBlock(inp))
+        .filter(Boolean)
+        .map((b) => cmpExpr(b, ctx));
+      lines.push(`${pad}if ${conds.length > 0 ? conds.join(" or ") : "False"}:`);
+      compileStatementChain(stmt.getInputTargetBlock("DO"), indentLevel + 1, ctx, lines);
+    } else if (stmt.type === "stem_if_danger") {
+      const conds = ["COND_PM", "COND_CO2"]
+        .map((inp) => stmt.getInputTargetBlock(inp))
+        .filter(Boolean)
+        .map((b) => cmpExpr(b, ctx));
+      lines.push(`${pad}if ${conds.length > 0 ? conds.join(" or ") : "False"}:`);
+      compileStatementChain(stmt.getInputTargetBlock("DO"), indentLevel + 1, ctx, lines);
+    }
+  }
+}
+
+export function workspaceToPython(workspace, thresholds = {}, blocksCfg = {}, opts = {}) {
+  void blocksCfg;
   const safeGreeting = String(thresholds.lcdLine1 || "Tram Quan Trac").replace(/"/g, '\\"');
   const root = getPreferredProgramRoot(workspace);
   if (!root) {
-    return `# Hãy kéo khối "khi bấm ▶ chạy" từ bảng bên trái\ngreeting = get_config("lcdGreeting", "${safeGreeting}")\n`;
+    return `# Hãy kéo khối "khi bấm ▶ chạy" ra khung bên dưới nhé\ngreeting = get_config("lcdGreeting", "${safeGreeting}")\npage = 0\npass\n`;
   }
 
-  const rootChain = collectStatementChain(root);
-  const loopBlock = rootChain.find((b) => b.type === "stem_repeat_loop");
-  const loopDuration = Number(loopBlock?.getFieldValue("DURATION") ?? blocksCfg.durationS ?? 60);
-  const loopStep = Number(loopBlock?.getFieldValue("STEP") ?? blocksCfg.stepS ?? 0.5);
-
-  const statements = loopBlock
-    ? collectStatementChain(loopBlock.getInputTargetBlock("DO"))
-    : rootChain.filter((b) => b.type !== "stem_when_run");
-
-  const showGreetingBlock = statements.find((b) => b.type === "stem_lcd_greeting_toggle");
-  const lcdShowGreeting = showGreetingBlock
-    ? showGreetingBlock.getFieldValue("SHOW") !== "OFF"
-    : blocksCfg.lcdShowGreeting !== false;
-
-  const hasReadBlock = statements.some((b) => b.type === "stem_read_sensors");
   const bodyLines = [];
-  let hasLcdDisplay = false;
-
-  for (const stmt of statements) {
-    if (stmt.type === "stem_read_sensors") {
-      bodyLines.push("    pm25 = doc_pm25()");
-      bodyLines.push("    co2 = doc_co2()");
-      bodyLines.push("    t = nhiet_do()");
-      bodyLines.push("    h = do_am()");
-      bodyLines.push("    if doc_di(1) == 1:");
-      bodyLines.push("        page = 1 - page");
-      bodyLines.push("    aqi = tinh_aqi(pm25, co2)");
-    } else if (stmt.type === "stem_if_warn") {
-      const conds = [
-        cmpExpr(stmt.getInputTargetBlock("COND_PM")),
-        cmpExpr(stmt.getInputTargetBlock("COND_CO2")),
-        cmpExpr(stmt.getInputTargetBlock("COND_TEMP"))
-      ].filter(Boolean);
-      const condExpr = conds.length > 0 ? conds.join(" or ") : "False";
-      const children = collectStatementChain(stmt.getInputTargetBlock("DO"));
-      const thenLines = [];
-      const elseLines = [];
-      for (const ch of children) {
-        const line = emitActuatorLine(ch, "        ", elseLines);
-        if (line) thenLines.push(line);
-      }
-      if (thenLines.length === 0) thenLines.push("        pass");
-      if (elseLines.length === 0) elseLines.push("        pass");
-      bodyLines.push(`    if ${condExpr}:`);
-      bodyLines.push(...thenLines);
-      bodyLines.push("    else:");
-      bodyLines.push(...elseLines);
-    } else if (stmt.type === "stem_if_danger") {
-      const conds = [
-        cmpExpr(stmt.getInputTargetBlock("COND_PM")),
-        cmpExpr(stmt.getInputTargetBlock("COND_CO2"))
-      ].filter(Boolean);
-      const condExpr = conds.length > 0 ? conds.join(" or ") : "False";
-      const children = collectStatementChain(stmt.getInputTargetBlock("DO"));
-      const thenLines = [];
-      const elseLines = [];
-      for (const ch of children) {
-        const line = emitActuatorLine(ch, "        ", elseLines);
-        if (line) thenLines.push(line);
-      }
-      if (thenLines.length === 0) thenLines.push("        coi(False)");
-      if (elseLines.length === 0) elseLines.push("        coi(False)");
-      bodyLines.push(`    if ${condExpr}:`);
-      bodyLines.push(...thenLines);
-      bodyLines.push("    else:");
-      bodyLines.push(...elseLines);
-    } else if (stmt.type === "stem_if_simple") {
-      const condExpr = cmpExpr(stmt.getInputTargetBlock("COND")) || "False";
-      const children = collectStatementChain(stmt.getInputTargetBlock("DO"));
-      const thenLines = [];
-      const elseLines = [];
-      for (const ch of children) {
-        const line = emitActuatorLine(ch, "        ", elseLines);
-        if (line) thenLines.push(line);
-      }
-      if (thenLines.length === 0) thenLines.push("        pass");
-      bodyLines.push(`    if ${condExpr}:`);
-      bodyLines.push(...thenLines);
-      if (elseLines.length > 0) {
-        bodyLines.push("    else:");
-        bodyLines.push(...elseLines);
-      }
-    } else if (
-      stmt.type === "stem_set_fan" ||
-      stmt.type === "stem_set_led" ||
-      stmt.type === "stem_set_buzzer"
-    ) {
-      const line = emitActuatorLine(stmt, "    ", null);
-      if (line) bodyLines.push(line);
-    } else if (stmt.type === "stem_lcd_display") {
-      hasLcdDisplay = true;
-      const line1Expr = lcdShowGreeting ? "greeting[:16]" : `f"T:{t:.1f}C H:{int(h)}%"`;
-      bodyLines.push("    if page == 0:");
-      bodyLines.push(`        man_hinh(${line1Expr}, f"PM:{int(pm25)} CO2:{int(co2)}")`);
-      bodyLines.push("    else:");
-      bodyLines.push(`        man_hinh(f"T:{t:.1f}C H:{int(h)}%", f"AQI:{aqi['label']}")`);
-    }
-  }
-
-  if (bodyLines.length === 0) {
-    bodyLines.push("    pass");
+  const ctx = {
+    instrumentBlocks: Boolean(opts.instrumentBlocks),
+    hasReadSensors: false
+  };
+  const firstStmt = root.getNextBlock?.() || null;
+  if (firstStmt) {
+    compileStatementChain(firstStmt, 0, ctx, bodyLines);
+  } else {
+    bodyLines.push("pass");
   }
 
   const preamble = [
-    "# Sinh tự động từ khối Scratch — Kịch bản #11",
+    "# Mã Python tự động sinh từ khối lệnh Scratch",
     `greeting = get_config("lcdGreeting", "${safeGreeting}")`,
-    "page = 0"
+    "page = 0",
+    "pm25 = doc_pm25()",
+    "co2 = doc_co2()",
+    "t = nhiet_do()",
+    "h = do_am()",
+    "aqi = tinh_aqi(pm25, co2)"
   ];
-  if (!hasReadBlock) {
-    preamble.push("pm25 = 0", "co2 = 400", "t = 25", "h = 60", "aqi = {'score': 0, 'label': 'Tot'}");
-  }
 
-  if (!loopBlock) {
-    return [...preamble, ...bodyLines.map((l) => l.replace(/^ {4}/, ""))].join("\n") + "\n";
-  }
-
-  const footer = hasReadBlock
-    ? [
-        `    print(f"t={get_time():.1f}s PM2.5={pm25:.1f} CO2={co2:.0f} T={t:.1f}C H={h:.0f}% AQI={aqi['score']}")`,
-        `    cho(${loopStep})`
-      ]
-    : [hasLcdDisplay ? `    cho(${loopStep})` : `    cho(${loopStep})`];
-
-  return [...preamble, "", `while get_time() < ${loopDuration}:`, ...bodyLines, ...footer, ""].join("\n");
+  return [...preamble, "", ...bodyLines, ""].join("\n");
 }
 
 function tagSvgMetadata(workspace) {
   for (const block of workspace.getAllBlocks(false)) {
     const svg = block.getSvgRoot?.();
     if (svg) svg.dataset.blockType = block.type;
+    if (block.type === "stem_cmp_pm25" || block.type === "stem_cmp_co2" || block.type === "stem_cmp_temp") {
+      block.getField("THRESHOLD")?.getSvgRoot?.()?.removeAttribute("data-stem-field");
+    }
   }
-  const warnBlock = workspace.getBlocksByType("stem_if_warn", false)[0];
-  if (warnBlock) {
-    warnBlock.getInputTargetBlock("COND_PM")?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "pm25-warn");
-    warnBlock.getInputTargetBlock("COND_CO2")?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "co2-warn");
-    warnBlock.getInputTargetBlock("COND_TEMP")?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "temp-fan");
-  }
-  const dangerBlock = workspace.getBlocksByType("stem_if_danger", false)[0];
-  if (dangerBlock) {
-    dangerBlock.getInputTargetBlock("COND_PM")?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "pm25-danger");
-    dangerBlock.getInputTargetBlock("COND_CO2")?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "co2-danger");
-  }
-  const lcdBlock = workspace.getBlocksByType("stem_lcd_display", false)[0];
+
+  const root = getPreferredProgramRoot(workspace);
+  const activeBlocks = root ? collectBlocksInSubtree(root) : [];
+  const cmpTags = findTaggedComparisons(activeBlocks);
+
+  cmpTags.pmWarnBlock?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "pm25-warn");
+  cmpTags.pmDangerBlock?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "pm25-danger");
+  cmpTags.co2WarnBlock?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "co2-warn");
+  cmpTags.co2DangerBlock?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "co2-danger");
+  cmpTags.tempFanBlock?.getField("THRESHOLD")?.getSvgRoot?.()?.setAttribute("data-stem-field", "temp-fan");
+
+  const lcdBlock = activeBlocks.find((b) => b.type === "stem_lcd_display");
   if (lcdBlock) {
     lcdBlock.getField("LINE1")?.getSvgRoot?.()?.setAttribute("data-stem-field", "lcd-line1");
     lcdBlock.getField("SEND_BTN")?.getSvgRoot?.()?.setAttribute("data-stem-field", "send-lcd-btn");
   }
 }
 
-function applyBlockValidationVisuals(workspace, errors) {
+function applyBlockValidationVisuals(workspace, errors = [], hints = []) {
+  for (const b of workspace.getAllBlocks(false)) {
+    b.getSvgRoot?.()?.classList.remove("stem-block-error");
+    b.setWarningText?.(null);
+  }
+
+  const root = getPreferredProgramRoot(workspace);
+  const activeBlocks = root ? collectBlocksInSubtree(root) : [];
+  const cmpTags = findTaggedComparisons(activeBlocks);
+
   const pmErr = errors.find((e) => e.field === "pm25Danger");
   const co2Err = errors.find((e) => e.field === "co2Danger");
-
-  for (const b of workspace.getAllBlocks(false)) {
-    const root = b.getSvgRoot?.();
-    root?.classList.remove("stem-block-error");
-    if (b.type === "stem_if_danger" || b.type === "stem_cmp_pm25" || b.type === "stem_cmp_co2") {
-      b.setWarningText(null);
-    }
+  if (pmErr && cmpTags.pmDangerBlock) {
+    cmpTags.pmDangerBlock.setWarningText(pmErr.msg);
+    cmpTags.pmDangerBlock.getSvgRoot?.()?.classList.add("stem-block-error");
+  }
+  if (co2Err && cmpTags.co2DangerBlock) {
+    cmpTags.co2DangerBlock.setWarningText(co2Err.msg);
+    cmpTags.co2DangerBlock.getSvgRoot?.()?.classList.add("stem-block-error");
   }
 
-  const dangerBlock = workspace.getBlocksByType("stem_if_danger", false)[0];
-  if (!dangerBlock) return;
-
-  if (pmErr || co2Err) {
-    const msgs = [pmErr?.msg, co2Err?.msg].filter(Boolean);
-    dangerBlock.setWarningText(msgs.join("\n"));
-    dangerBlock.getSvgRoot?.()?.classList.add("stem-block-error");
-  }
-  if (pmErr) {
-    const pmB = dangerBlock.getInputTargetBlock("COND_PM");
-    if (pmB) {
-      pmB.setWarningText(pmErr.msg);
-      pmB.getSvgRoot?.()?.classList.add("stem-block-error");
-    }
-  }
-  if (co2Err) {
-    const co2B = dangerBlock.getInputTargetBlock("COND_CO2");
-    if (co2B) {
-      co2B.setWarningText(co2Err.msg);
-      co2B.getSvgRoot?.()?.classList.add("stem-block-error");
+  for (const h of hints) {
+    for (const id of h.blockIds || []) {
+      const b = workspace.getBlockById(id);
+      if (b && !b.getWarning()) {
+        b.setWarningText(h.msg);
+      }
     }
   }
 }
 
 /**
- * Interactive Scratch-style Blockly workspace (Zelos renderer) synchronized with
- * the single threshold store, oscilloscope guides, 3D station, and Python generator.
+ * Interactive Scratch-style Blockly workspace (Zelos renderer) that compiles directly
+ * into executable Python with live block execution tracing and friendly feedback.
  */
 export function mountBlocklyEditor(container, { state, onChange, onSendGreeting }) {
   ensureScratchBlocksRegistered();
@@ -888,30 +1242,27 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
         style="display:none"
       ></div>
       <div
+        class="alert alert-warn block-validation-banner"
+        id="block-hint-banner"
+        data-testid="block-hint-banner"
+        style="display:none"
+      ></div>
+      <div
         class="scratch-blockly-host"
         id="scratch-blockly-host"
         data-testid="scratch-blockly-workspace"
         aria-label="Không gian lập trình khối lệnh Scratch"
       ></div>
-      <div class="scratch-blockly-footer">
-        <span class="scratch-sim-note" title="${escapeHtml(SIM_DISCLAIMER_TEXT)}">
-          ${icon("info", { size: 15 })}
-          <span>${escapeHtml(SIM_DISCLAIMER_TEXT)}</span>
-        </span>
-        <button type="button" class="btn btn-sm" data-action="save-greeting-db" data-testid="send-lcd-footer-btn">
-          ${icon("send", { size: 14 })}
-          <span>Gửi lời chào ra Trạm 3D</span>
-        </button>
-      </div>
     </div>
   `;
 
   const host = document.getElementById("scratch-blockly-host");
   const errorEl = document.getElementById("block-validation-error");
+  const hintEl = document.getElementById("block-hint-banner");
 
   const workspace = Blockly.inject(host, {
     renderer: "zelos",
-    theme: getScratchTheme(),
+    theme: getScratchTheme(getTheme()),
     toolbox: SCRATCH_TOOLBOX,
     trashcan: true,
     sounds: false,
@@ -923,27 +1274,43 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
     zoom: {
       controls: true,
       wheel: false,
-      startScale: 0.82,
+      startScale: 0.72,
       maxScale: 1.4,
-      minScale: 0.55,
+      minScale: 0.42,
       scaleSpeed: 1.1
     }
   });
 
-  function renderValidationBanner(errors) {
-    if (!errorEl) return;
-    if (!errors || errors.length === 0) {
-      errorEl.style.display = "none";
-      errorEl.innerHTML = "";
-      return;
+  function renderBanners(errors, hints) {
+    if (errorEl) {
+      if (!errors || errors.length === 0) {
+        errorEl.style.display = "none";
+        errorEl.innerHTML = "";
+      } else {
+        errorEl.style.display = "flex";
+        errorEl.innerHTML = errors
+          .map(
+            (e) =>
+              `<div style="display:flex;align-items:center;gap:0.4rem">${icon("alert-triangle", { size: 16 })} <span>${escapeHtml(e.msg)}</span></div>`
+          )
+          .join("");
+      }
     }
-    errorEl.style.display = "flex";
-    errorEl.innerHTML = errors
-      .map(
-        (e) =>
-          `<div style="display:flex;align-items:center;gap:0.4rem">${icon("alert-triangle", { size: 16 })} <span>${escapeHtml(e.msg)}</span></div>`
-      )
-      .join("");
+
+    if (hintEl) {
+      if (!hints || hints.length === 0) {
+        hintEl.style.display = "none";
+        hintEl.innerHTML = "";
+      } else {
+        hintEl.style.display = "flex";
+        hintEl.innerHTML = hints
+          .map(
+            (h) =>
+              `<div style="display:flex;align-items:center;gap:0.4rem">${icon("info", { size: 15 })} <span>${escapeHtml(h.msg)}</span></div>`
+          )
+          .join("");
+      }
+    }
   }
 
   function loadInitialState() {
@@ -959,19 +1326,28 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
     }
     tagSvgMetadata(workspace);
     const extracted = extractFromWorkspace(workspace, state.thresholds, state.blocks);
-    applyBlockValidationVisuals(workspace, extracted.errors);
-    renderValidationBanner(extracted.errors);
+    applyBlockValidationVisuals(workspace, extracted.errors, extracted.hints);
+    renderBanners(extracted.errors, extracted.hints);
     state.blocklyState = Blockly.serialization.workspaces.save(workspace);
     onChange?.({
       thresholds: extracted.thresholds,
       blocks: extracted.blocks,
       pythonCode: workspaceToPython(workspace, extracted.thresholds, extracted.blocks),
+      executablePython: workspaceToPython(workspace, extracted.thresholds, extracted.blocks, {
+        instrumentBlocks: true
+      }),
       errors: extracted.errors,
+      hints: extracted.hints,
       blocklyState: state.blocklyState
     });
   }
 
   let disposed = false;
+  const unsubTheme = onThemeChange((mode) => {
+    if (!disposed) {
+      workspace.setTheme(getScratchTheme(mode));
+    }
+  });
   function fitWorkspace() {
     if (disposed) return;
     Blockly.svgResize(workspace);
@@ -979,9 +1355,9 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
       const rect = host.getBoundingClientRect();
       if (rect.width < 40 || rect.height < 40) return;
       workspace.zoomToFit();
-      const targetScale = Math.min(workspace.scale * 0.94, 0.82);
-      if (targetScale < workspace.scale || workspace.scale > 0.82) {
-        workspace.setScale(Math.max(0.55, targetScale));
+      const targetScale = Math.min(workspace.scale * 0.94, 0.8);
+      if (targetScale < workspace.scale || workspace.scale > 0.8) {
+        workspace.setScale(Math.max(0.42, targetScale));
         workspace.scrollCenter();
       }
     } catch {
@@ -993,15 +1369,20 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
     if (disposed) return;
     tagSvgMetadata(workspace);
     const extracted = extractFromWorkspace(workspace, state.thresholds, state.blocks);
-    applyBlockValidationVisuals(workspace, extracted.errors);
-    renderValidationBanner(extracted.errors);
+    applyBlockValidationVisuals(workspace, extracted.errors, extracted.hints);
+    renderBanners(extracted.errors, extracted.hints);
     const serialized = Blockly.serialization.workspaces.save(workspace);
     const py = workspaceToPython(workspace, extracted.thresholds, extracted.blocks);
+    const execPy = workspaceToPython(workspace, extracted.thresholds, extracted.blocks, {
+      instrumentBlocks: true
+    });
     onChange?.({
       thresholds: extracted.thresholds,
       blocks: extracted.blocks,
       pythonCode: py,
+      executablePython: execPy,
       errors: extracted.errors,
+      hints: extracted.hints,
       blocklyState: serialized
     });
   }
@@ -1042,42 +1423,57 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
     fitWorkspace();
   });
 
+  let activeBlockId = null;
+
   function clearHighlights() {
     if (disposed) return;
+    activeBlockId = null;
     for (const b of workspace.getAllBlocks(false)) {
       b.getSvgRoot?.()?.classList.remove("stem-block-active");
     }
   }
 
-  function highlightFrame(frame) {
-    if (disposed || !frame) return;
-    clearHighlights();
-    const th = state.thresholds || DEFAULT_THRESHOLDS;
-    const warnActive =
-      frame.fanOn ||
-      frame.ledOn ||
-      frame.pm25 > th.pm25Warn ||
-      frame.co2 > th.co2Warn ||
-      frame.temp > th.tempFan;
-    const dangerActive =
-      frame.buzzerOn || frame.pm25 > th.pm25Danger || frame.co2 > th.co2Danger;
+  function highlightBlock(blockId) {
+    if (disposed || !blockId || blockId === activeBlockId) return;
+    if (activeBlockId) {
+      workspace.getBlockById(activeBlockId)?.getSvgRoot?.()?.classList.remove("stem-block-active");
+    }
+    activeBlockId = blockId;
+    workspace.getBlockById(blockId)?.getSvgRoot?.()?.classList.add("stem-block-active");
+  }
 
-    const activeTypes = new Set(["stem_repeat_loop", "stem_read_sensors", "stem_lcd_display"]);
-    if (warnActive) {
-      activeTypes.add("stem_if_warn");
-      if (frame.fanOn) activeTypes.add("stem_set_fan");
-      if (frame.ledOn) activeTypes.add("stem_set_led");
+  function focusBlock(blockId) {
+    if (disposed || !blockId) return false;
+    const blk = workspace.getBlockById(blockId);
+    if (!blk) return false;
+    try {
+      workspace.centerOnBlock?.(blockId);
+    } catch {
+      // ignore if centerOnBlock unavailable
     }
-    if (dangerActive) {
-      activeTypes.add("stem_if_danger");
-      if (frame.buzzerOn) activeTypes.add("stem_set_buzzer");
+    try {
+      blk.select?.();
+    } catch {
+      // ignore
     }
+    highlightBlock(blockId);
+    return true;
+  }
 
-    for (const b of workspace.getAllBlocks(false)) {
-      if (activeTypes.has(b.type)) {
-        b.getSvgRoot?.()?.classList.add("stem-block-active");
-      }
-    }
+  function getExecutablePython() {
+    if (disposed) return "";
+    const extracted = extractFromWorkspace(workspace, state.thresholds, state.blocks);
+    return workspaceToPython(workspace, extracted.thresholds, extracted.blocks, {
+      instrumentBlocks: true
+    });
+  }
+
+  function getCleanPython() {
+    if (disposed) return "";
+    const extracted = extractFromWorkspace(workspace, state.thresholds, state.blocks);
+    return workspaceToPython(workspace, extracted.thresholds, extracted.blocks, {
+      instrumentBlocks: false
+    });
   }
 
   return {
@@ -1099,11 +1495,16 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
       syncWorkspaceState();
       requestAnimationFrame(() => fitWorkspace());
     },
-    highlightFrame,
+    getExecutablePython,
+    getCleanPython,
+    highlightBlock,
+    focusBlock,
+    highlightFrame() {},
     clearHighlights,
     dispose() {
       if (disposed) return;
       disposed = true;
+      unsubTheme();
       activeSendGreetingCb = null;
       document.removeEventListener("keydown", onDocKeyDown);
       resizeObs?.disconnect();

@@ -21,7 +21,7 @@ while get_time() < 60:
     if pm25 > 100 or co2 > 1000 or t > 32:
         quat(True)           # DO1: Quạt lọc không khí
         den_canh_bao(True)   # DO2: Đèn cảnh báo AQI
-    else:
+    elif pm25 < 80 and co2 < 850 and t < 30:
         quat(False)
         den_canh_bao(False)
 
@@ -235,8 +235,8 @@ export async function seedDatabase(prisma) {
         when: {
           op: "OR",
           any: [
-            { sensor: "DUST_PM25", attr: "value", cmp: ">", value: 100, hysteresis: 15 },
-            { sensor: "CO2_SENSOR", attr: "value", cmp: ">", value: 1000, hysteresis: 100 },
+            { sensor: "DUST_PM25", attr: "value", cmp: ">", value: 100, hysteresis: 20 },
+            { sensor: "CO2_SENSOR", attr: "value", cmp: ">", value: 1000, hysteresis: 150 },
             { sensor: "TEMP_HUMIDITY", attr: "temp", cmp: ">", value: 32, hysteresis: 2 }
           ]
         },
@@ -250,8 +250,8 @@ export async function seedDatabase(prisma) {
         when: {
           op: "OR",
           any: [
-            { sensor: "DUST_PM25", attr: "value", cmp: ">", value: 100, hysteresis: 15 },
-            { sensor: "CO2_SENSOR", attr: "value", cmp: ">", value: 1000, hysteresis: 100 }
+            { sensor: "DUST_PM25", attr: "value", cmp: ">", value: 100, hysteresis: 20 },
+            { sensor: "CO2_SENSOR", attr: "value", cmp: ">", value: 1000, hysteresis: 150 }
           ]
         },
         then: [{ actuator: "LED", attr: "status", set: true }],
@@ -264,8 +264,8 @@ export async function seedDatabase(prisma) {
         when: {
           op: "OR",
           any: [
-            { sensor: "DUST_PM25", attr: "value", cmp: ">", value: 150, hysteresis: 15 },
-            { sensor: "CO2_SENSOR", attr: "value", cmp: ">", value: 1500, hysteresis: 100 }
+            { sensor: "DUST_PM25", attr: "value", cmp: ">", value: 150, hysteresis: 20 },
+            { sensor: "CO2_SENSOR", attr: "value", cmp: ">", value: 1500, hysteresis: 150 }
           ]
         },
         then: [{ actuator: "BUZZER", attr: "status", set: true }],
@@ -656,15 +656,15 @@ export async function seedDatabase(prisma) {
     },
     {
       slug: "topic-esp32-8di8do",
-      title: "Bộ điều khiển trung tâm ESP32",
-      summary: "ESP32 là bộ não của trạm quan trắc. Nó nhận thông tin từ cảm biến, xử lý dữ liệu và điều khiển các thiết bị như quạt thông gió, đèn và còi báo.",
-      structure: "Là một bo mạch điện tử nhỏ có khả năng xử lý thông tin và kết nối Wi-Fi.\nCó các chân kết nối đầu vào/đầu ra và là trung tâm của trạm STEM-ENV-01.",
-      principle: "Nếu các cảm biến là mắt và tai giúp trạm quan sát môi trường, thì ESP32 chính là bộ não. Nó nhận thông tin, kiểm tra điều kiện đã lập trình, sau đó ra lệnh cho thiết bị hoạt động.",
+      title: "Mạch điều khiển trung tâm",
+      summary: "Mạch điều khiển nhận thông tin từ các cảm biến, xử lý dữ liệu theo chương trình và điều khiển quạt, đèn và còi báo.",
+      structure: "Là một bo mạch điện tử nhỏ có khả năng xử lý thông tin và kết nối mạng.\nCó các cổng nối cảm biến và thiết bị, đóng vai trò trung tâm của trạm quan trắc.",
+      principle: "Nếu các cảm biến là mắt và tai giúp trạm quan sát môi trường, thì mạch điều khiển chính là trung tâm xử lý. Nó nhận số đo, kiểm tra điều kiện đã lập trình rồi gửi lệnh cho quạt, đèn, còi hoạt động.",
       deviceType: null,
       objectName: "Station_PurifierFan",
       components: [
-        { name: "Nhóm đầu vào (AI / DI)", description: "Nhận dữ liệu từ cảm biến hoặc nút nhấn chuyển trang.", sortOrder: 1 },
-        { name: "Nhóm đầu ra (DO)", description: "Gửi lệnh điều khiển quạt, đèn và còi báo.", sortOrder: 2 }
+        { name: "Nhóm đầu vào (Cảm biến / Nút nhấn)", description: "Nhận số đo môi trường hoặc tín hiệu khi bấm nút.", sortOrder: 1 },
+        { name: "Nhóm đầu ra (Quạt / Đèn / Còi)", description: "Gửi lệnh bật hoặc tắt các thiết bị phản ứng.", sortOrder: 2 }
       ]
     }
   ];

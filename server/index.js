@@ -17,7 +17,7 @@ export async function startServer({
   httpPort = Number(process.env.PORT ?? 3001),
   mqttPort = Number(process.env.MQTT_PORT ?? 1883),
   mqttBrokerUrl = process.env.MQTT_BROKER_URL || null,
-  virtualTickIntervalMs = 2000
+  virtualTickIntervalMs = 1000
 } = {}) {
   await ensurePostgresRunning();
   const prisma = new PrismaClient();

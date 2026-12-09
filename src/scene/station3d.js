@@ -3,6 +3,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { escapeHtml } from "../api/client.js";
 import { aqiBadgeMeta, computeAqi } from "../data/scenario11.js";
+import { getTheme, onThemeChange } from "../theme.js";
 
 const CAMERA_PRESETS = {
   overview: { pos: [4.9, 3.3, 5.4], target: [0.2, 0.9, 0] },
@@ -69,6 +70,7 @@ export class StationScene3D {
     this.rafId = null;
     this.cameraAnim = null;
     this.fanAngle = 0;
+    this.fanVelocity = 0;
     this.buttonPressT = 0;
     this.buzzerPulseT = 0;
     this.lastLcdKey = "";
@@ -104,8 +106,8 @@ export class StationScene3D {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color("#0f172a");
-    this.scene.fog = new THREE.FogExp2("#0f172a", 0.032);
+    this.#applyTheme(getTheme());
+    this.unsubTheme = onThemeChange((mode) => this.#applyTheme(mode));
 
     this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
     this.camera.position.set(...CAMERA_PRESETS.overview.pos);
@@ -124,6 +126,14 @@ export class StationScene3D {
     this.#animate();
   }
 
+  #applyTheme(mode = "light") {
+    if (!this.scene) return;
+    const isDark = mode === "dark";
+    const bgHex = isDark ? "#162038" : "#dfecf7";
+    this.scene.background = new THREE.Color(bgHex);
+    this.scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.02 : 0.016);
+  }
+
   #mountFallbackNotice(reason) {
     const notice = document.createElement("div");
     notice.className = "alert alert-warn";
@@ -133,10 +143,10 @@ export class StationScene3D {
   }
 
   #buildLightsAndGround() {
-    const hemi = new THREE.HemisphereLight("#dbeafe", "#1e293b", 0.85);
+    const hemi = new THREE.HemisphereLight("#ffffff", "#d6d3cd", 1.15);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight("#ffffff", 1.35);
+    const sun = new THREE.DirectionalLight("#fffaf0", 1.35);
     sun.position.set(5.5, 8.5, 5.2);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
@@ -148,20 +158,20 @@ export class StationScene3D {
     sun.shadow.camera.bottom = -6;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight("#38bdf8", 0.45);
+    const rim = new THREE.DirectionalLight("#bae6fd", 0.55);
     rim.position.set(-5, 3, -4);
     this.scene.add(rim);
 
-    // Tiled base platform
+    // Warm base platform
     const pad = new THREE.Mesh(
       new THREE.BoxGeometry(6.8, 0.16, 4.6),
-      new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.78, metalness: 0.15 })
+      new THREE.MeshStandardMaterial({ color: "#e6e0d4", roughness: 0.85, metalness: 0.05 })
     );
     pad.position.set(0.35, -0.08, 0);
     pad.receiveShadow = true;
     this.scene.add(pad);
 
-    const grid = new THREE.GridHelper(6.6, 16, "#334155", "#273549");
+    const grid = new THREE.GridHelper(6.6, 16, "#cfc7b8", "#dcd6ca");
     grid.position.set(0.35, 0.005, 0);
     this.scene.add(grid);
   }
@@ -867,18 +877,24 @@ export class StationScene3D {
   #updateProceduralFrame(dt, elapsed) {
     const s = this.state;
 
-    // 1. Fan rotation (DO1)
+    // 1. Fan rotation (DO1) with smooth acceleration & coast-down easing
     const targetSpeed = s.fanOn ? 18.0 : 0.0;
-    this.fanAngle += dt * targetSpeed;
+    const accelRate = s.fanOn ? 4.5 : 2.6;
+    this.fanVelocity += (targetSpeed - this.fanVelocity) * Math.min(1, dt * accelRate);
+    if (!s.fanOn && this.fanVelocity < 0.05) {
+      this.fanVelocity = 0;
+    }
+    this.fanAngle += dt * this.fanVelocity;
+    const fanRatio = Math.min(1, this.fanVelocity / 18.0);
     if (this.fanRotor) {
       this.fanRotor.rotation.x = this.fanAngle;
     }
     for (let i = 0; i < (this.airflowRings?.length || 0); i++) {
       const ring = this.airflowRings[i];
-      if (s.fanOn) {
+      if (fanRatio > 0.08) {
         const phase = (elapsed * 2.2 + i * 0.33) % 1;
         ring.position.x = 0.85 + phase * 0.85;
-        ring.material.opacity = (1 - phase) * 0.65;
+        ring.material.opacity = (1 - phase) * 0.65 * fanRatio;
       } else {
         ring.material.opacity = 0;
       }
@@ -997,6 +1013,8 @@ export class StationScene3D {
 
   dispose() {
     this.disposed = true;
+    this.unsubTheme?.();
+    this.unsubTheme = null;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

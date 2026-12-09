@@ -21,7 +21,8 @@ export function createEnvironmentModel(initial = {}) {
     diBits: initial.diBits ? [...initial.diBits] : [0, 0, 0, 0, 0, 0, 0, 0],
     doBits: initial.doBits ? [...initial.doBits] : [0, 0, 0, 0, 0, 0, 0, 0],
     pwmValues: initial.pwmValues ? [...initial.pwmValues] : [0, 0],
-    lcdLines: initial.lcdLines ? [...initial.lcdLines] : ["Tram Quan Trac  ", "PM:38.5 CO2:520 "]
+    lcdLines: initial.lcdLines ? [...initial.lcdLines] : ["Tram Quan Trac  ", "PM:38.5 CO2:520 "],
+    dragging: false
   };
 
   function bitMask(bits) {
@@ -150,14 +151,36 @@ export function createEnvironmentModel(initial = {}) {
       }
     }
 
+    if (typeof data.dragging === "boolean") {
+      state.dragging = data.dragging;
+    }
+
     return snapshot();
   }
 
-  function step({ fanOn = Boolean(state.doBits[0]), scrubRatePm25 = 25, scrubRateCo2 = 160 } = {}) {
-    if (fanOn) {
-      if (state.pm25 > 35) state.pm25 = Math.max(35, state.pm25 - scrubRatePm25);
-      if (state.co2 > 480) state.co2 = Math.max(480, state.co2 - scrubRateCo2);
-      if (state.tempC > 27.0) state.tempC = Math.max(27.0, state.tempC - 0.8);
+  function step({
+    fanOn = Boolean(state.doBits[0]),
+    dt = 1,
+    ambientPm25 = 35,
+    ambientCo2 = 480,
+    ambientTempC = 27.0,
+    kPm25 = 0.26,
+    kCo2 = 0.26,
+    kTemp = 0.22
+  } = {}) {
+    if (fanOn && !state.dragging) {
+      const alphaPm = 1 - Math.exp(-kPm25 * dt);
+      const alphaCo2 = 1 - Math.exp(-kCo2 * dt);
+      const alphaTemp = 1 - Math.exp(-kTemp * dt);
+      if (state.pm25 > ambientPm25) {
+        state.pm25 = Math.max(ambientPm25, state.pm25 + (ambientPm25 - state.pm25) * alphaPm);
+      }
+      if (state.co2 > ambientCo2) {
+        state.co2 = Math.max(ambientCo2, state.co2 + (ambientCo2 - state.co2) * alphaCo2);
+      }
+      if (state.tempC > ambientTempC) {
+        state.tempC = Math.max(ambientTempC, state.tempC + (ambientTempC - state.tempC) * alphaTemp);
+      }
     }
     return snapshot();
   }

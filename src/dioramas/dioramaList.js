@@ -37,18 +37,6 @@ export function renderDioramaList(container, { navigate }) {
           </details>
         </div>
 
-        <nav class="journey-strip" aria-label="Lộ trình thực hành STEM 5 bước">
-          <span class="journey-step">${icon("eye", { size: 15 })}<span>1. Khám phá</span></span>
-          <span class="journey-sep" aria-hidden="true">${icon("chevron-right", { size: 14 })}</span>
-          <span class="journey-step">${icon("plug", { size: 15 })}<span>2. Lắp ráp</span></span>
-          <span class="journey-sep" aria-hidden="true">${icon("chevron-right", { size: 14 })}</span>
-          <span class="journey-step">${icon("code", { size: 15 })}<span>3. Lập trình</span></span>
-          <span class="journey-sep" aria-hidden="true">${icon("chevron-right", { size: 14 })}</span>
-          <span class="journey-step">${icon("activity", { size: 15 })}<span>4. Thử nghiệm</span></span>
-          <span class="journey-sep" aria-hidden="true">${icon("chevron-right", { size: 14 })}</span>
-          <span class="journey-step">${icon("award", { size: 15 })}<span>5. Đánh giá</span></span>
-        </nav>
-
         <section aria-label="Bắt đầu nhanh" id="dioramas-hero-hub" style="margin-bottom:1.5rem"></section>
 
         <section aria-label="Trạm quan trắc đang hoạt động">
@@ -135,24 +123,16 @@ export function renderDioramaList(container, { navigate }) {
                 (d) => `
               <div class="card" data-diorama-id="${escapeHtml(d.id)}" style="display:flex;flex-direction:column;justify-content:space-between;gap:0.9rem">
                 <div>
-                  <div class="card-header" style="margin-bottom:0.5rem">
+                  <div class="card-header" style="margin-bottom:0.45rem">
                     <div>
-                      <h3 class="card-title" style="font-size:1.05rem">${escapeHtml(d.name)}</h3>
-                      <div class="row-wrap" style="margin-top:0.45rem">
-                        <span class="badge ${d.sceneType === "glb" ? "badge-waiting" : "badge-on"}">
-                          ${
-                            d.sceneType === "glb"
-                              ? `${icon("layers", { size: 14 })}<span>Mô hình .GLB</span>`
-                              : `${icon("circle-dot", { size: 14 })}<span>Mô hình 3D trực tiếp</span>`
-                          }
-                        </span>
-                        <span class="badge">
-                          ${icon("plug", { size: 14 })}
-                          <span>${d.deviceCount} Thiết bị</span>
-                        </span>
-                        <span class="badge ${d.onCount > 0 ? "badge-on" : "badge-off"}">
-                          ${icon("zap", { size: 14 })}
-                          <span>${d.onCount} Đang bật</span>
+                      <h3 class="card-title" style="font-size:1.12rem">${escapeHtml(d.name)}</h3>
+                      <div style="font-size:0.9rem;color:var(--text-muted);margin-top:0.3rem;display:flex;align-items:center;flex-wrap:wrap;gap:0.6rem">
+                        <span>${d.sceneType === "glb" ? "Mô hình .GLB" : "Mô hình 3D trực tiếp"}</span>
+                        <span>·</span>
+                        <span>${d.deviceCount} Thiết bị</span>
+                        <span>·</span>
+                        <span class="${d.onCount > 0 ? "badge badge-on" : "badge"}" style="padding:0.15rem 0.55rem">
+                          ${d.onCount} Đang bật
                         </span>
                       </div>
                     </div>
@@ -301,7 +281,12 @@ export function renderDioramaList(container, { navigate }) {
     if (reloadTimer) return;
     reloadTimer = setTimeout(() => {
       reloadTimer = null;
-      if (!disposed) load();
+      if (disposed) return;
+      if (container.querySelector("details.action-menu[open]")) {
+        scheduleReload();
+        return;
+      }
+      load();
     }, 500);
   }
 

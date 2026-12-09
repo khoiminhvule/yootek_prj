@@ -6,9 +6,12 @@ import { F, FRAME_STRIDE } from "./frameLayout.js";
  * Sandboxed Web Worker simulation runner streaming 60 Hz Float32Array frames.
  */
 export class WorkerSimRun {
-  constructor({ onFrames, onSerial, onDone, onError }) {
+  constructor({ onFrames, onSerial, onEvent, onLine, onTrace, onDone, onError }) {
     this.onFrames = onFrames;
     this.onSerial = onSerial;
+    this.onEvent = onEvent;
+    this.onLine = onLine;
+    this.onTrace = onTrace;
     this.onDone = onDone;
     this.onError = onError;
     this.worker = null;
@@ -16,7 +19,7 @@ export class WorkerSimRun {
     this.lcdHistory = [];
   }
 
-  start({ source, cfg, speed = 1 }) {
+  start({ source, cfg, speed = 1, traceLines = false }) {
     this.stop();
     this.frames = [];
     this.lcdHistory = [];
@@ -32,20 +35,33 @@ export class WorkerSimRun {
           this.lcdHistory.push(msg.lcdLines || ["Tram Quan Trac  ", "                "]);
         }
         this.onFrames?.(view, msg.count, msg.lcdLines);
+      } else if (msg.type === "trace") {
+        this.onTrace?.(msg.blockId, msg.t);
+      } else if (msg.type === "line") {
+        this.onLine?.(msg.lineNo, msg.t);
+      } else if (msg.type === "event") {
+        this.onEvent?.(msg.event);
       } else if (msg.type === "serial") {
         this.onSerial?.(msg.t, msg.text);
       } else if (msg.type === "done") {
         this.onDone?.(msg.summary);
       } else if (msg.type === "error") {
-        this.onError?.(msg.message);
+        this.onError?.(msg.message, {
+          lineNo: msg.lineNo ?? null,
+          blockId: msg.blockId ?? null
+        });
       }
     };
 
     this.worker.onerror = (err) => {
-      this.onError?.(err?.message || "Lỗi Web Worker mô phỏng.");
+      this.onError?.(err?.message || "Lỗi Web Worker mô phỏng.", { lineNo: null, blockId: null });
     };
 
-    this.worker.postMessage({ type: "run", source, cfg, speed });
+    this.worker.postMessage({ type: "run", source, cfg, speed, traceLines: Boolean(traceLines) });
+  }
+
+  setPaused(paused) {
+    this.worker?.postMessage({ type: "pause", paused: Boolean(paused) });
   }
 
   setSpeed(speed) {
