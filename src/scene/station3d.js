@@ -66,6 +66,7 @@ export class StationScene3D {
     this.prevDeviceActive = new Map();
 
     // Animation internals
+    this.themeMode = getTheme();
     this.clock = new THREE.Clock();
     this.rafId = null;
     this.cameraAnim = null;
@@ -106,8 +107,6 @@ export class StationScene3D {
     this.container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.#applyTheme(getTheme());
-    this.unsubTheme = onThemeChange((mode) => this.#applyTheme(mode));
 
     this.camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
     this.camera.position.set(...CAMERA_PRESETS.overview.pos);
@@ -122,6 +121,8 @@ export class StationScene3D {
 
     this.#buildLightsAndGround();
     this.#buildProceduralStation();
+    this.#applyTheme(this.themeMode);
+    this.unsubTheme = onThemeChange((mode) => this.#applyTheme(mode));
     this.#bindPointerAndResize();
     this.#animate();
   }
@@ -129,9 +130,18 @@ export class StationScene3D {
   #applyTheme(mode = "light") {
     if (!this.scene) return;
     const isDark = mode === "dark";
-    const bgHex = isDark ? "#162038" : "#dfecf7";
+    this.themeMode = isDark ? "dark" : "light";
+    const bgHex = isDark ? "#0f172a" : "#b8cadc";
     this.scene.background = new THREE.Color(bgHex);
-    this.scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.02 : 0.016);
+    this.scene.fog = new THREE.FogExp2(bgHex, isDark ? 0.018 : 0.014);
+    if (this.padMat) {
+      this.padMat.color.set(isDark ? "#1e293b" : "#475569");
+    }
+    if (this.padRimMat) {
+      this.padRimMat.color.set(isDark ? "#0f172a" : "#334155");
+    }
+    if (this.gridLight) this.gridLight.visible = !isDark;
+    if (this.gridDark) this.gridDark.visible = isDark;
   }
 
   #mountFallbackNotice(reason) {
@@ -143,44 +153,53 @@ export class StationScene3D {
   }
 
   #buildLightsAndGround() {
-    const hemi = new THREE.HemisphereLight("#ffffff", "#d6d3cd", 1.15);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight("#ffffff", "#94a3b8", 1.15);
+    this.scene.add(this.hemiLight);
 
-    const sun = new THREE.DirectionalLight("#fffaf0", 1.35);
-    sun.position.set(5.5, 8.5, 5.2);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 24;
-    sun.shadow.camera.left = -6;
-    sun.shadow.camera.right = 6;
-    sun.shadow.camera.top = 6;
-    sun.shadow.camera.bottom = -6;
-    this.scene.add(sun);
+    this.sunLight = new THREE.DirectionalLight("#fffaf0", 1.35);
+    this.sunLight.position.set(5.5, 8.5, 5.2);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 24;
+    this.sunLight.shadow.camera.left = -6;
+    this.sunLight.shadow.camera.right = 6;
+    this.sunLight.shadow.camera.top = 6;
+    this.sunLight.shadow.camera.bottom = -6;
+    this.scene.add(this.sunLight);
 
     const rim = new THREE.DirectionalLight("#bae6fd", 0.55);
     rim.position.set(-5, 3, -4);
     this.scene.add(rim);
 
-    // Warm base platform
-    const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(6.8, 0.16, 4.6),
-      new THREE.MeshStandardMaterial({ color: "#e6e0d4", roughness: 0.85, metalness: 0.05 })
-    );
+    // Architectural dark-slate workbench base so both bright station & dust particles pop in Light/Dark modes
+    this.padRimMat = new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.85, metalness: 0.15 });
+    const padRim = new THREE.Mesh(new THREE.BoxGeometry(6.92, 0.08, 4.72), this.padRimMat);
+    padRim.position.set(0.35, -0.14, 0);
+    padRim.receiveShadow = true;
+    this.scene.add(padRim);
+
+    this.padMat = new THREE.MeshStandardMaterial({ color: "#475569", roughness: 0.78, metalness: 0.12 });
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.16, 4.6), this.padMat);
     pad.position.set(0.35, -0.08, 0);
     pad.receiveShadow = true;
     this.scene.add(pad);
 
-    const grid = new THREE.GridHelper(6.6, 16, "#cfc7b8", "#dcd6ca");
-    grid.position.set(0.35, 0.005, 0);
-    this.scene.add(grid);
+    this.gridLight = new THREE.GridHelper(6.6, 16, "#64748b", "#526075");
+    this.gridLight.position.set(0.35, 0.005, 0);
+    this.scene.add(this.gridLight);
+
+    this.gridDark = new THREE.GridHelper(6.6, 16, "#3b4c6b", "#263349");
+    this.gridDark.position.set(0.35, 0.005, 0);
+    this.gridDark.visible = false;
+    this.scene.add(this.gridDark);
   }
 
   #buildProceduralStation() {
     this.proceduralGroup = new THREE.Group();
     this.proceduralGroup.name = "WeatherStationRoot";
 
-    const alumMat = new THREE.MeshStandardMaterial({ color: "#cbd5e1", metalness: 0.45, roughness: 0.35 });
+    const alumMat = new THREE.MeshStandardMaterial({ color: "#e2e8f0", metalness: 0.42, roughness: 0.34 });
     const frameMat = new THREE.MeshStandardMaterial({ color: "#334155", metalness: 0.5, roughness: 0.4 });
     const accentMat = new THREE.MeshStandardMaterial({ color: "#0284c7", metalness: 0.25, roughness: 0.45 });
 
@@ -473,9 +492,25 @@ export class StationScene3D {
     this.proceduralGroup.add(this.boardGroup);
   }
 
+  #createParticleTexture() {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    const grad = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+    grad.addColorStop(0.55, "rgba(255, 255, 255, 0.88)");
+    grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   #buildAtmosphereParticles() {
     // PM2.5 dust haze particles around the kiosk
-    const dustCount = 260;
+    const dustCount = 320;
     const dustPositions = new Float32Array(dustCount * 3);
     this.dustVelocities = new Float32Array(dustCount * 3);
     for (let i = 0; i < dustCount; i++) {
@@ -489,11 +524,14 @@ export class StationScene3D {
     const dustGeo = new THREE.BufferGeometry();
     dustGeo.setAttribute("position", new THREE.BufferAttribute(dustPositions, 3));
     this.dustMaterial = new THREE.PointsMaterial({
-      color: "#7dd3fc",
-      size: 0.065,
+      color: "#0284c7",
+      map: this.#createParticleTexture(),
+      size: 0.09,
       transparent: true,
-      opacity: 0.25,
-      depthWrite: false
+      alphaTest: 0.04,
+      opacity: 0.42,
+      depthWrite: false,
+      sizeAttenuation: true
     });
     this.dustPoints = new THREE.Points(dustGeo, this.dustMaterial);
     this.proceduralGroup.add(this.dustPoints);
@@ -510,11 +548,14 @@ export class StationScene3D {
     const co2Geo = new THREE.BufferGeometry();
     co2Geo.setAttribute("position", new THREE.BufferAttribute(co2Positions, 3));
     this.co2Material = new THREE.PointsMaterial({
-      color: "#cbd5e1",
-      size: 0.08,
+      color: "#475569",
+      map: this.#createParticleTexture(),
+      size: 0.11,
       transparent: true,
-      opacity: 0.2,
-      depthWrite: false
+      alphaTest: 0.04,
+      opacity: 0.32,
+      depthWrite: false,
+      sizeAttenuation: true
     });
     this.co2Points = new THREE.Points(co2Geo, this.co2Material);
     this.proceduralGroup.add(this.co2Points);
@@ -943,14 +984,19 @@ export class StationScene3D {
       }
     }
 
-    // 5. PM2.5 Haze & CO2 Plume particles
+    // 5. PM2.5 Haze & CO2 Plume particles (high-contrast sizing & palette across Light & Dark themes)
+    const isDark = this.themeMode === "dark";
     if (this.dustPoints && this.dustMaterial) {
       const pmNorm = Math.min(1, Math.max(0, s.pm25 / 220));
-      this.dustMaterial.opacity = 0.1 + pmNorm * 0.75;
-      this.dustMaterial.size = 0.045 + pmNorm * 0.065;
-      if (s.pm25 > 150) this.dustMaterial.color.set("#fb923c");
-      else if (s.pm25 > 100) this.dustMaterial.color.set("#facc15");
-      else this.dustMaterial.color.set("#7dd3fc");
+      this.dustMaterial.opacity = 0.34 + pmNorm * 0.62;
+      this.dustMaterial.size = 0.08 + pmNorm * 0.14;
+      if (s.pm25 > 150) {
+        this.dustMaterial.color.set(isDark ? "#f97316" : "#dc2626");
+      } else if (s.pm25 > 100) {
+        this.dustMaterial.color.set(isDark ? "#facc15" : "#d97706");
+      } else {
+        this.dustMaterial.color.set(isDark ? "#38bdf8" : "#0284c7");
+      }
 
       const posAttr = this.dustPoints.geometry.getAttribute("position");
       const speedMult = s.fanOn ? 2.4 : 0.7;
@@ -971,8 +1017,15 @@ export class StationScene3D {
 
     if (this.co2Points && this.co2Material) {
       const co2Norm = Math.min(1, Math.max(0, (s.co2 - 400) / 1600));
-      this.co2Material.opacity = 0.08 + co2Norm * 0.65;
-      this.co2Material.color.set(s.co2 > 1500 ? "#f87171" : s.co2 > 1000 ? "#fbbf24" : "#cbd5e1");
+      this.co2Material.opacity = 0.28 + co2Norm * 0.64;
+      this.co2Material.size = 0.11 + co2Norm * 0.13;
+      if (s.co2 > 1500) {
+        this.co2Material.color.set(isDark ? "#f87171" : "#b91c1c");
+      } else if (s.co2 > 1000) {
+        this.co2Material.color.set(isDark ? "#fbbf24" : "#b45309");
+      } else {
+        this.co2Material.color.set(isDark ? "#94a3b8" : "#475569");
+      }
 
       const posAttr = this.co2Points.geometry.getAttribute("position");
       for (let i = 0; i < posAttr.count; i++) {

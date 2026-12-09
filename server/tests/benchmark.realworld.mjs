@@ -519,15 +519,11 @@ async function runFrontendBenchmarks(baseUrl, dataset) {
     await waitFor(async () => (await simPage.locator("#studio-diorama-select option").count()) > 0, 10000);
     const simReadyMs = Number((performance.now() - navT0).toFixed(1));
 
-    await simPage.click('[data-testid="env-mode-auto"]');
-    await simPage.selectOption("#studio-speed", "0");
     const runT0 = performance.now();
-    await simPage.click('[data-testid="run-sim-btn"]');
+    await simPage.click('[data-testid="ide-submit-btn"]');
     await waitFor(async () => {
-      const runningAttr = await simPage.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
-      const disabled = await simPage.locator('[data-testid="run-sim-btn"]').isDisabled();
       const passedCount = await simPage.locator(".obj-item.passed").count();
-      return runningAttr === "false" && !disabled && passedCount === 4;
+      return passedCount === 4;
     }, 15000);
     const sim60sWallMs = Number((performance.now() - runT0).toFixed(1));
 

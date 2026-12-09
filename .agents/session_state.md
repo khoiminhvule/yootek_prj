@@ -1,7 +1,7 @@
 # Trạng Thái Phiên Làm Việc
 
-- **Cập nhật lần cuối**: 2026-12-09 12:55 (+07:00)
-- **Giai đoạn hiện tại**: **Hoàn tất kế hoạch Console & vòng lặp mô phỏng khép kín (`ke-hoach-console-mo-phong.pdf`, Giai đoạn 0–5)** — Vượt qua toàn bộ `build`, `test` (20/20), `test:e2e`, và `test:bench`.
+- **Cập nhật lần cuối**: 2026-12-09 15:23 (+07:00)
+- **Giai đoạn hiện tại**: **Cập nhật `README.md`, thay mới toàn bộ 9 ảnh chụp màn hình trong `docs/images/`, dọn sạch thư mục làm việc và đẩy mã nguồn + tài liệu lên GitHub (`origin master`)**.
 
 ## Các quyết định đã chốt
 1. **Phạm vi kịch bản duy nhất**: **Kịch bản #11 (`c2-tram-quan-trac-moi-truong` — Trạm quan trắc môi trường)**, THCS *KHTN 6–9; Giáo dục địa phương*, gồm **8 thiết bị** (`DUST_PM25` `AI1`, `CO2_SENSOR` `AI2`, `TEMP_HUMIDITY` `AI3`/`ONEWIRE GPIO4`, `BUTTON` `DI1`, `LCD_1602` `I2C 0x27`, `FAN` `DO1`, `LED` `DO2`, `BUZZER` `DO3`).

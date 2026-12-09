@@ -185,14 +185,13 @@ export function renderLearningTopicsView(container) {
         <div class="page-header">
           <div>
             <h1 class="page-title">Kiến thức STEM về Trạm Quan Trắc</h1>
-            <p class="page-subtitle">Tìm hiểu công dụng của từng cảm biến và thiết bị — viết ngắn gọn, gần gũi cho học sinh THCS.</p>
           </div>
         </div>
 
         ${
           loading
             ? `<div class="card" style="font-size:0.95rem;color:var(--text-muted)">Đang tải bài học STEM...</div>`
-            : `<div class="grid-cards">
+            : `<div class="grid-cards topic-cards-grid">
                 ${topics
                   .map((t) => {
                     const topicId = String(t.id || t.slug || "");
@@ -201,22 +200,25 @@ export function renderLearningTopicsView(container) {
                       (t.deviceType && TOPIC_ROLE_SUBTITLE_MAP[t.deviceType]) ||
                       TOPIC_ROLE_SUBTITLE_MAP[t.slug] ||
                       "Thiết bị trong trạm quan trắc";
+                    const components = Array.isArray(t.components) ? t.components : [];
 
                     return `
                   <article class="card topic-card ${isExpanded ? "is-expanded" : ""}" data-topic-card="${escapeHtml(topicId)}">
-                    <div class="topic-card-head">
-                      <div class="topic-icon-box" aria-hidden="true">${renderTopicIcon(t.deviceType)}</div>
-                      <div style="min-width:0;flex:1">
-                        <h2 class="card-title" style="font-size:1.1rem;margin:0;line-height:1.35">${escapeHtml(t.title)}</h2>
-                        <div style="font-size:0.88rem;color:var(--text-light);margin-top:0.2rem">${escapeHtml(subtitle)}</div>
+                    <div class="topic-card-main">
+                      <div class="topic-card-head">
+                        <div class="topic-icon-box" aria-hidden="true">${renderTopicIcon(t.deviceType)}</div>
+                        <div style="min-width:0;flex:1">
+                          <h2 class="card-title" style="font-size:1.1rem;margin:0;line-height:1.35">${escapeHtml(t.title)}</h2>
+                          <div style="font-size:0.88rem;color:var(--text-light);margin-top:0.2rem">${escapeHtml(subtitle)}</div>
+                        </div>
                       </div>
+
+                      <p style="font-size:0.96rem;color:var(--text);margin:0;line-height:1.6">
+                        ${escapeHtml(t.summary || "")}
+                      </p>
                     </div>
 
-                    <p style="font-size:0.96rem;color:var(--text);margin:0;line-height:1.6">
-                      ${escapeHtml(t.summary || "")}
-                    </p>
-
-                    <div class="row-wrap" style="justify-content:flex-start;margin-top:auto">
+                    <div class="row-wrap" style="justify-content:flex-start;margin-top:0.2rem">
                       <button
                         type="button"
                         class="btn btn-sm"
@@ -235,40 +237,19 @@ export function renderLearningTopicsView(container) {
                         ? `<div class="topic-details">
                              <div class="topic-subgrid">
                                <div class="topic-subcard">
-                                 <h3 class="topic-subcard-title" style="display:flex;align-items:center;gap:0.4rem;margin:0 0 0.5rem;font-size:0.95rem;color:var(--text)">
-                                   ${icon("layers", { size: 16 })}
-                                   <span>Cấu tạo và kết nối</span>
+                                 <h3 class="topic-subcard-title" style="margin:0 0 0.45rem;font-size:0.92rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:0.38rem">
+                                   ${icon("eye", { size: 15 })}
+                                   <span>Các bộ phận cần nhận biết</span>
                                  </h3>
                                  ${
-                                   t.structure
-                                     ? `<div style="white-space:pre-line;font-size:0.9rem;color:var(--text-muted);line-height:1.55;margin-bottom:${(t.components || []).length > 0 ? "0.65rem" : "0"}">${escapeHtml(t.structure.replace(/##\s*/g, ""))}</div>`
-                                     : ""
+                                   components.length > 0
+                                     ? `<ul style="margin:0;padding-left:1.15rem;font-size:0.9rem;color:var(--text);line-height:1.55">
+                                          ${components
+                                            .map((c) => `<li><strong>${escapeHtml(c.name)}:</strong> ${escapeHtml(c.description || "")}</li>`)
+                                            .join("")}
+                                        </ul>`
+                                     : `<p style="margin:0;font-size:0.9rem;color:var(--text-muted)">${escapeHtml(t.summary || "Thiết bị chuẩn trên trạm quan trắc.")}</p>`
                                  }
-                                 ${
-                                   (t.components || []).length > 0
-                                     ? `<div style="border-top:1px solid var(--border);padding-top:0.55rem">
-                                          <h4 style="margin:0 0 0.35rem;font-size:0.875rem;font-weight:700;color:var(--text);display:flex;align-items:center;gap:0.35rem">
-                                            ${icon("eye", { size: 15 })}
-                                            <span>Các bộ phận cần nhận biết</span>
-                                          </h4>
-                                          <ul style="margin:0;padding-left:1.15rem;font-size:0.9rem;color:var(--text);line-height:1.55">
-                                            ${t.components
-                                              .map((c) => `<li><strong>${escapeHtml(c.name)}:</strong> ${escapeHtml(c.description || "")}</li>`)
-                                              .join("")}
-                                          </ul>
-                                        </div>`
-                                     : ""
-                                 }
-                               </div>
-
-                               <div class="topic-subcard-quick">
-                                 <h3 class="topic-subcard-title" style="display:flex;align-items:center;gap:0.4rem;margin:0 0 0.5rem;font-size:0.95rem">
-                                   ${icon("info", { size: 16 })}
-                                   <span>Hãy tưởng tượng!</span>
-                                 </h3>
-                                 <p style="margin:0;font-size:0.9rem;line-height:1.58">
-                                   ${escapeHtml(t.principle || t.summary || "")}
-                                 </p>
                                </div>
                              </div>
                            </div>`

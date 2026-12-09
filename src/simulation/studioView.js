@@ -743,15 +743,7 @@ export function renderSimulationStudio(container) {
   function updatePanelPresentation() {
     const rightPanel = document.getElementById("studio-panel-right");
     if (rightPanel) {
-      rightPanel.classList.toggle("is-expanded", rightExpanded);
       rightPanel.classList.toggle("mobile-open", mobileSheetOpen);
-    }
-
-    const expandBtn = container.querySelector("[data-action='toggle-expand-editor']");
-    if (expandBtn) {
-      expandBtn.innerHTML = `${icon(rightExpanded ? "minimize" : "maximize", { size: 15 })} <span>${rightExpanded ? "Thu gọn" : "Mở rộng"}</span>`;
-      expandBtn.setAttribute("aria-label", rightExpanded ? "Thu gọn khung thực hành" : "Mở rộng khung thực hành toàn màn hình");
-      expandBtn.setAttribute("aria-pressed", rightExpanded ? "true" : "false");
     }
 
     const mobileCloseBtn = container.querySelector("[data-action='close-mobile-sheet']");
@@ -895,24 +887,11 @@ export function renderSimulationStudio(container) {
           </div>
 
           <div class="card" style="padding:0.85rem 1rem">
-            <div class="card-header" style="margin-bottom:0.4rem;gap:0.45rem;flex-wrap:wrap">
+            <div class="card-header" style="margin-bottom:0.5rem;gap:0.45rem;flex-wrap:wrap">
               <h3 class="card-title" style="font-size:0.96rem;display:inline-flex;align-items:center;gap:0.4rem">
                 ${icon("wind", { size: 17 })}
                 <span>Thử thay đổi môi trường</span>
               </h3>
-              <div class="row-wrap" style="gap:0.4rem">
-                <div class="seg-group" role="group" aria-label="Chế độ thông số môi trường">
-                  <button class="seg-btn ${state.envMode === "manual" ? "active" : ""}" type="button" data-env-mode="manual" data-testid="env-mode-manual">
-                    ${icon("sliders", { size: 14 })} <span>Tự nhập số</span>
-                  </button>
-                  <button class="seg-btn ${state.envMode === "auto" ? "active" : ""}" type="button" data-env-mode="auto" data-testid="env-mode-auto">
-                    ${icon("activity", { size: 14 })} <span>Kịch bản 60s</span>
-                  </button>
-                </div>
-                <button class="btn btn-sm" type="button" data-action="randomize-stim" data-testid="randomize-stim-btn">
-                  ${icon("shuffle", { size: 14 })} <span>Ngẫu nhiên</span>
-                </button>
-              </div>
             </div>
             <div class="env-presets row-wrap" style="margin-bottom:0.6rem;gap:0.4rem" role="group" aria-label="Chọn nhanh tình huống môi trường">
               ${Object.entries(SIM_PRESETS)
@@ -1045,24 +1024,6 @@ export function renderSimulationStudio(container) {
               </button>
             </div>
             <div class="studio-nav-actions">
-              <button
-                type="button"
-                class="btn btn-sm"
-                data-action="reset-python"
-                data-testid="reset-starter-btn"
-                title="Khôi phục khối lệnh & mã Python bài mẫu ban đầu"
-              >
-                ${icon("refresh", { size: 14 })} <span>Bài mẫu</span>
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm"
-                data-action="toggle-expand-editor"
-                aria-label="Mở rộng khung thực hành toàn màn hình"
-                aria-pressed="false"
-              >
-                ${icon("maximize", { size: 14 })} <span>Mở rộng</span>
-              </button>
               <button
                 type="button"
                 class="btn btn-sm studio-mobile-close"
@@ -1302,83 +1263,139 @@ export function renderSimulationStudio(container) {
     const check = validateWiring(state.wiring);
     const activeSlotObj = WIRING_SLOTS.find((s) => s.key === activeWireSlot) || WIRING_SLOTS[0];
     const conflictKeys = new Set(check.issues.map((i) => i.key));
+    const inputSlotKeys = ["pm25", "co2", "temp", "humidity", "button"];
+    const outputSlotKeys = ["fan", "led", "buzzer", "lcd"];
+
+    const renderSummaryRow = (slotKey) => {
+      const slot = WIRING_SLOTS.find((s) => s.key === slotKey);
+      if (!slot) return "";
+      const port = state.wiring[slot.key] || "—";
+      const icoName = SLOT_ICON_NAMES[slot.key] || "plug";
+      return `
+        <div class="wiring-simple-row">
+          <span style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:600;color:var(--text)">
+            ${icon(icoName, { size: 14 })}
+            <span>${escapeHtml(SLOT_SHORT_LABELS[slot.key] || slot.label)}</span>
+          </span>
+          <span class="port-badge">${escapeHtml(port)}</span>
+        </div>`;
+    };
 
     return `
       <div style="display:flex;flex-direction:column;gap:0.75rem">
-        <div class="field">
-          <label for="wiring-controller">Bo mạch điều khiển</label>
-          <select class="select" id="wiring-controller">
-            ${CONTROLLERS.map(
-              (c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.controllerId ? "selected" : ""}>${escapeHtml(c.name)}</option>`
-            ).join("")}
-          </select>
-        </div>
-
         <div class="alert ${check.valid ? "alert-success" : "alert-error"}" data-testid="wiring-status">
           ${
             check.valid
-              ? `<span style="display:inline-flex;align-items:center;gap:0.4rem;font-weight:600">${icon("check", { size: 16 })} <span>Đấu nối hợp lệ — Sẵn sàng thực hành Kịch bản #11.</span></span>`
-              : check.issues
-                  .map(
-                    (i) =>
-                      `<div style="display:flex;align-items:center;gap:0.4rem">${icon("alert-triangle", { size: 15 })} <span>${escapeHtml(i.msg)}</span></div>`
-                  )
-                  .join("")
+              ? `<div class="row-wrap" style="justify-content:space-between;align-items:center;gap:0.5rem">
+                   <span style="display:inline-flex;align-items:center;gap:0.4rem;font-weight:600">
+                     ${icon("check", { size: 16 })}
+                     <span>Mạch đã nối sẵn 8 cảm biến &amp; thiết bị — em có thể sang thẳng tab Lập trình!</span>
+                   </span>
+                   <button type="button" class="btn btn-sm btn-primary" data-tab="code" data-testid="wiring-go-code-btn">
+                     ${icon("code", { size: 14 })} <span>Sang Lập trình</span>
+                   </button>
+                 </div>`
+              : `<div style="display:flex;flex-direction:column;gap:0.45rem">
+                   ${check.issues
+                     .map(
+                       (i) =>
+                         `<div style="display:flex;align-items:center;gap:0.4rem">${icon("alert-triangle", { size: 15 })} <span>${escapeHtml(i.msg)}</span></div>`
+                     )
+                     .join("")}
+                   <div>
+                     <button type="button" class="btn btn-sm" data-action="reset-wiring" data-testid="reset-wiring-btn">
+                       ${icon("refresh", { size: 14 })} <span>Khôi phục nối dây mặc định</span>
+                     </button>
+                   </div>
+                 </div>`
           }
         </div>
 
-        <div class="board-diagram" aria-label="Sơ đồ chân ESP32 8DI/8DO/4AI">
-          <div class="row-wrap" style="justify-content:space-between;gap:0.4rem">
-            <strong style="font-size:0.9rem;display:inline-flex;align-items:center;gap:0.35rem;color:var(--text)">
-              ${icon("cpu", { size: 16 })}
-              <span>Sơ đồ chân mạch điều khiển</span>
-            </strong>
-            <span class="badge badge-waiting">
-              Đang chọn: ${escapeHtml(SLOT_SHORT_LABELS[activeSlotObj.key] || activeSlotObj.label)} (${escapeHtml(state.wiring[activeSlotObj.key] || "—")})
-            </span>
+        <div class="wiring-simple-grid" data-testid="wiring-simple-summary">
+          <div class="wiring-simple-card">
+            <h4 class="wiring-simple-title">${icon("activity", { size: 15 })} <span>Cảm biến &amp; Nút nhấn (Đầu vào)</span></h4>
+            ${inputSlotKeys.map(renderSummaryRow).join("")}
           </div>
-          <p style="font-size:0.84rem;color:var(--text-muted);margin:0">
-            Chọn thiết bị bên dưới hoặc kéo thả thiết bị lên các chân được tô sáng để gán cổng.
-          </p>
-          <div class="board-grid">
-            <div class="board-bank">
-              <div style="font-size:0.78rem;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:0.03em">Cổng vào &amp; Bus</div>
-              ${LEFT_BOARD_PINS.map((pin) => renderBoardPinButton(pin, activeSlotObj)).join("")}
-            </div>
-            <div class="board-bank">
-              <div style="font-size:0.78rem;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:0.03em">Cổng ra thiết bị</div>
-              ${RIGHT_BOARD_PINS.map((pin) => renderBoardPinButton(pin, activeSlotObj)).join("")}
-            </div>
+          <div class="wiring-simple-card">
+            <h4 class="wiring-simple-title">${icon("zap", { size: 15 })} <span>Thiết bị phản ứng (Đầu ra)</span></h4>
+            ${outputSlotKeys.map(renderSummaryRow).join("")}
           </div>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:0.45rem">
-          ${WIRING_SLOTS.map((slot) => {
-            const isSelected = slot.key === activeSlotObj.key;
-            const hasConflict = conflictKeys.has(slot.key);
-            const icoName = SLOT_ICON_NAMES[slot.key] || "plug";
-            return `
-              <div
-                class="wire-slot-row${isSelected ? " active-slot" : ""}${hasConflict ? " conflict" : ""}"
-                data-wire-slot-row="${escapeHtml(slot.key)}"
-                draggable="true"
-                style="cursor:pointer"
-              >
-                <span style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.875rem;font-weight:600">
-                  ${icon(icoName, { size: 16 })}
-                  <span>${escapeHtml(slot.label)}</span>
-                </span>
-                <select class="select mono" style="width:auto;min-width:142px;padding:0.32rem 0.5rem" data-wire-slot="${escapeHtml(slot.key)}" aria-label="${escapeHtml(slot.label)}">
-                  ${slot.options
-                    .map(
-                      (opt) =>
-                        `<option value="${escapeHtml(opt)}" ${state.wiring[slot.key] === opt ? "selected" : ""}>${escapeHtml(opt)}</option>`
-                    )
-                    .join("")}
+        <details class="advanced-run-details" data-testid="advanced-wiring-details" ${check.valid ? "" : "open"}>
+          <summary class="advanced-run-summary">
+            <span>Tuỳ chỉnh sơ đồ chân &amp; đổi cổng (nâng cao)</span>
+            ${icon("chevron-down", { size: 15 })}
+          </summary>
+          <div style="display:flex;flex-direction:column;gap:0.75rem;margin-top:0.65rem">
+            <div class="row-wrap" style="justify-content:space-between;align-items:flex-end;gap:0.5rem">
+              <div class="field" style="flex:1;min-width:210px">
+                <label for="wiring-controller">Bo mạch điều khiển</label>
+                <select class="select" id="wiring-controller">
+                  ${CONTROLLERS.map(
+                    (c) => `<option value="${escapeHtml(c.id)}" ${c.id === state.controllerId ? "selected" : ""}>${escapeHtml(c.name)}</option>`
+                  ).join("")}
                 </select>
-              </div>`;
-          }).join("")}
-        </div>
+              </div>
+              <button type="button" class="btn btn-sm" data-action="reset-wiring">
+                ${icon("refresh", { size: 14 })} <span>Mặc định</span>
+              </button>
+            </div>
+
+            <div class="board-diagram" aria-label="Sơ đồ chân ESP32 8DI/8DO/4AI">
+              <div class="row-wrap" style="justify-content:space-between;gap:0.4rem">
+                <strong style="font-size:0.9rem;display:inline-flex;align-items:center;gap:0.35rem;color:var(--text)">
+                  ${icon("cpu", { size: 16 })}
+                  <span>Sơ đồ chân mạch điều khiển</span>
+                </strong>
+                <span class="badge badge-waiting">
+                  Đang chọn: ${escapeHtml(SLOT_SHORT_LABELS[activeSlotObj.key] || activeSlotObj.label)} (${escapeHtml(state.wiring[activeSlotObj.key] || "—")})
+                </span>
+              </div>
+              <p style="font-size:0.84rem;color:var(--text-muted);margin:0">
+                Chọn thiết bị bên dưới hoặc kéo thả thiết bị lên các chân được tô sáng để gán cổng.
+              </p>
+              <div class="board-grid">
+                <div class="board-bank">
+                  <div style="font-size:0.78rem;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:0.03em">Cổng vào &amp; Bus</div>
+                  ${LEFT_BOARD_PINS.map((pin) => renderBoardPinButton(pin, activeSlotObj)).join("")}
+                </div>
+                <div class="board-bank">
+                  <div style="font-size:0.78rem;font-weight:700;color:var(--text-light);text-transform:uppercase;letter-spacing:0.03em">Cổng ra thiết bị</div>
+                  ${RIGHT_BOARD_PINS.map((pin) => renderBoardPinButton(pin, activeSlotObj)).join("")}
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:0.45rem">
+              ${WIRING_SLOTS.map((slot) => {
+                const isSelected = slot.key === activeSlotObj.key;
+                const hasConflict = conflictKeys.has(slot.key);
+                const icoName = SLOT_ICON_NAMES[slot.key] || "plug";
+                return `
+                  <div
+                    class="wire-slot-row${isSelected ? " active-slot" : ""}${hasConflict ? " conflict" : ""}"
+                    data-wire-slot-row="${escapeHtml(slot.key)}"
+                    draggable="true"
+                    style="cursor:pointer"
+                  >
+                    <span style="display:inline-flex;align-items:center;gap:0.4rem;font-size:0.875rem;font-weight:600">
+                      ${icon(icoName, { size: 16 })}
+                      <span>${escapeHtml(slot.label)}</span>
+                    </span>
+                    <select class="select mono" style="width:auto;min-width:142px;padding:0.32rem 0.5rem" data-wire-slot="${escapeHtml(slot.key)}" aria-label="${escapeHtml(slot.label)}">
+                      ${slot.options
+                        .map(
+                          (opt) =>
+                            `<option value="${escapeHtml(opt)}" ${state.wiring[slot.key] === opt ? "selected" : ""}>${escapeHtml(opt)}</option>`
+                        )
+                        .join("")}
+                    </select>
+                  </div>`;
+              }).join("")}
+            </div>
+          </div>
+        </details>
       </div>
     `;
   }
@@ -1433,7 +1450,7 @@ export function renderSimulationStudio(container) {
               </div>`
             : `<div class="alert alert-info" style="display:flex;align-items:flex-start;gap:0.5rem">
                 ${icon("info", { size: 18 })}
-                <span>Chọn chế độ <strong>Kịch bản 60s</strong> rồi nhấn nút <strong>Chạy thử chương trình</strong> để hệ thống tự động chấm điểm 4 tiêu chí.</span>
+                <span>Nhấn nút <strong>Nộp bài</strong> ở tab <strong>Lập trình</strong> để hệ thống kiểm tra và chấm điểm tự động 4 tiêu chí.</span>
               </div>`
         }
 
@@ -1807,6 +1824,9 @@ export function renderSimulationStudio(container) {
     let errText = null;
     let errMeta = {};
     const observedEvents = [];
+    const submitSerial = [];
+    oscilloscope.setThresholds(state.thresholds);
+    oscilloscope.clear();
 
     const summary = await runStudentProgram({
       source,
@@ -1818,6 +1838,14 @@ export function renderSimulationStudio(container) {
       },
       getSpeed: () => 0,
       maxLoopSteps: 40000,
+      onFrames: (buffer, count) => {
+        if (count > 0) {
+          oscilloscope.pushFrames(new Float32Array(buffer), count);
+        }
+      },
+      onSerial: (t, text) => {
+        submitSerial.push(`[${Number(t).toFixed(1).padStart(5, " ")}s] ${text}`);
+      },
       onEvent: (ev) => {
         if (ev) observedEvents.push(ev);
       },
@@ -1839,6 +1867,14 @@ export function renderSimulationStudio(container) {
       return;
     }
 
+    if (submitSerial.length > 0) {
+      state.serialLines = submitSerial.slice(-250);
+    }
+    if (Array.isArray(summary.lcdLines) && summary.lcdLines.length >= 2) {
+      state.latestFrame.lcdLines = [...summary.lcdLines];
+      scene3d?.updateState({ lcdLines: state.latestFrame.lcdLines });
+      updateHudAndLcd();
+    }
     state.latestSummary = summary;
     for (let i = 0; i < (summary.results?.length || 0); i++) {
       if (summary.results[i].passed) state.objectivesMask |= 1 << i;
@@ -1846,7 +1882,7 @@ export function renderSimulationStudio(container) {
     lastRenderedObjMask = state.objectivesMask;
     updateObjectivesSidebar();
     updateTabIndicators();
-    if (activeTab === "grading") renderRightTabBody();
+    if (activeTab === "grading" || activeTab === "charts") renderRightTabBody();
 
     const passedCount = summary.results?.filter((r) => r.passed).length || 0;
     appendConsoleEntry({
@@ -2568,9 +2604,10 @@ export function renderSimulationStudio(container) {
     } else if (action === "reset-env") {
       await animateEnvTo(DEFAULT_ENV_SENSORS, { durationMs: 450, presetKey: "" });
       showToast("Đã đặt lại thông số môi trường về mặc định an toàn (PM2.5=38.5, CO₂=520).", "info");
-    } else if (action === "toggle-expand-editor") {
-      rightExpanded = !rightExpanded;
-      updatePanelPresentation();
+    } else if (action === "reset-wiring") {
+      state.wiring = { ...DEFAULT_WIRING };
+      renderRightTabBody();
+      showToast("Đã khôi phục cấu hình đấu nối mặc định 8 thiết bị.", "success");
     } else if (action === "toggle-mobile-sheet") {
       mobileSheetOpen = !mobileSheetOpen;
       updatePanelPresentation();

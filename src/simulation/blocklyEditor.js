@@ -1276,7 +1276,7 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
       wheel: false,
       startScale: 0.72,
       maxScale: 1.4,
-      minScale: 0.42,
+      minScale: 0.36,
       scaleSpeed: 1.1
     }
   });
@@ -1357,7 +1357,7 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
       workspace.zoomToFit();
       const targetScale = Math.min(workspace.scale * 0.94, 0.8);
       if (targetScale < workspace.scale || workspace.scale > 0.8) {
-        workspace.setScale(Math.max(0.42, targetScale));
+        workspace.setScale(Math.max(0.36, targetScale));
         workspace.scrollCenter();
       }
     } catch {
@@ -1412,14 +1412,22 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
   };
   document.addEventListener("keydown", onDocKeyDown);
 
+  let lastHostHeight = host.clientHeight || 0;
   let resizeObs = null;
   if (typeof ResizeObserver !== "undefined") {
     resizeObs = new ResizeObserver(() => {
-      if (!disposed) Blockly.svgResize(workspace);
+      if (disposed) return;
+      Blockly.svgResize(workspace);
+      const nextH = host.clientHeight || 0;
+      if (nextH > 40 && Math.abs(nextH - lastHostHeight) > 40) {
+        lastHostHeight = nextH;
+        fitWorkspace();
+      }
     });
     resizeObs.observe(host);
   }
   requestAnimationFrame(() => {
+    lastHostHeight = host.clientHeight || 0;
     fitWorkspace();
   });
 

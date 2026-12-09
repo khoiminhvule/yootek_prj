@@ -171,16 +171,32 @@ async function runE2E() {
       assert.ok(!tplText.includes(forbidden), `Sensitive/pricing text "${forbidden}" must not appear on /diorama-templates`);
     }
 
-    // /learning-topics: must render 5 compact STEM cards without technical "Nguyên lý hoạt động", with expandable 2-subcard details
+    // /learning-topics: must render 5 compact STEM cards, aligned buttons, remove subtitle / Cấu tạo và kết nối / Hãy tưởng tượng!, keep Các bộ phận cần nhận biết, and avoid stretching sibling cards
     await page.goto(`${baseUrl}/learning-topics`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".grid-cards .card");
     const topicsCount = await page.locator(".grid-cards .card").count();
     assert.equal(topicsCount, 5, "All 5 STEM learning topics must render");
+    const btn1Box = await page.locator('[data-action="toggle-topic"]').nth(0).boundingBox();
+    const btn2Box = await page.locator('[data-action="toggle-topic"]').nth(1).boundingBox();
+    assert.ok(
+      btn1Box && btn2Box && Math.abs(btn1Box.y - btn2Box.y) <= 2,
+      `Toggle buttons in row 1 must align horizontally (btn1.y=${btn1Box?.y}, btn2.y=${btn2Box?.y})`
+    );
     await page.locator('[data-action="toggle-topic"]').first().click();
     await page.waitForSelector(".topic-subgrid");
     const topicsBody = await page.textContent("body");
+    assert.ok(!topicsBody.includes("Tìm hiểu công dụng của từng cảm biến"), "Topic subtitle must be removed");
+    assert.ok(!topicsBody.includes("Cấu tạo và kết nối"), "Cấu tạo và kết nối section must be removed");
+    assert.ok(!topicsBody.includes("Hãy tưởng tượng!"), "Hãy tưởng tượng! section must be removed");
+    assert.ok(topicsBody.includes("Các bộ phận cần nhận biết"), "Các bộ phận cần nhận biết section must remain visible");
     assert.ok(!topicsBody.includes("Nguyên lý hoạt động"), "Technical Nguyên lý hoạt động label must be removed");
     assert.ok(!topicsBody.includes("PCF8574") && !topicsBody.includes("40 bit"), "Advanced circuit jargon must be removed");
+    const firstBox = await page.locator(".topic-card").nth(0).boundingBox();
+    const secondBox = await page.locator(".topic-card").nth(1).boundingBox();
+    assert.ok(
+      firstBox && secondBox && firstBox.height > secondBox.height + 40,
+      `Collapsed sibling topic card must not stretch to expanded card height (expanded=${firstBox?.height}, collapsed=${secondBox?.height})`
+    );
     console.log("[e2e] /gateways, /diorama-templates, /learning-topics verified.");
 
     // ---- Check 6.3: Web 2 (/simulation) ----
@@ -205,22 +221,34 @@ async function runE2E() {
     assert.equal(await page.locator('[data-tab="config"]').count(), 0, "Ngưỡng tab must be removed");
     assert.equal(await page.locator("#studio-tabs .tab-btn").count(), 4, "Exactly 4 studio tabs must exist");
 
-    // Verify Wiring tab shows visual circuit board diagram without pricing or CSV link (inside Lập trình/Đấu nối)
+    // Verify beginner-friendly Đấu nối tab: summary cards visible, advanced .board-diagram collapsed by default
     await page.click('[data-tab="wiring"]');
-    await page.waitForSelector(".board-diagram");
+    await page.waitForSelector('[data-testid="wiring-simple-summary"]');
     const wiringTabText = await page.locator("#studio-tab-body").textContent();
     assert.ok(!wiringTabText.includes("670.000") && !wiringTabText.includes("CSV"), "Wiring tab must not expose pricing or CSV");
     const wiringStatus = await page.locator('[data-testid="wiring-status"]').textContent();
-    assert.ok(wiringStatus?.includes("Đấu nối hợp lệ"), "Default Scenario #11 wiring must be valid");
+    assert.ok(wiringStatus?.includes("Mạch đã nối sẵn"), "Default Scenario #11 wiring must show beginner-friendly ready message");
+    assert.equal(
+      await page.locator('[data-testid="advanced-wiring-details"]').evaluate((el) => el.hasAttribute("open")),
+      false,
+      "Advanced wiring pin diagram must be collapsed by default for beginners"
+    );
+    await page.click('[data-testid="advanced-wiring-details"] summary');
+    await page.waitForSelector(".board-diagram");
 
     // Verify #studio-diorama-select exists inside collapsible advanced options
     await page.waitForSelector("#studio-diorama-select", { state: "attached" });
 
-    // Verify Scratch Blockly workspace renders in Lập trình tab + live threshold validation + live LCD edit
+    // Verify Scratch Blockly workspace renders in Lập trình tab and removed clutter controls stay gone
     await page.click('[data-tab="code"]');
     await page.waitForSelector('[data-testid="scratch-blockly-workspace"] .blocklySvg');
     assert.equal(await page.locator('[data-testid="send-lcd-footer-btn"]').count(), 0, "LCD footer button under Blockly must be removed");
     assert.equal(await page.locator('[data-testid="ide-theme-select"]').count(), 0, "Duplicate IDE theme dropdown must be removed");
+    assert.equal(await page.locator('[data-testid="reset-starter-btn"]').count(), 0, "Bài mẫu button must be removed");
+    assert.equal(await page.locator('[data-action="toggle-expand-editor"]').count(), 0, "Mở rộng button must be removed");
+    assert.equal(await page.locator('[data-testid="env-mode-manual"]').count(), 0, "Tự nhập số pill must be removed");
+    assert.equal(await page.locator('[data-testid="env-mode-auto"]').count(), 0, "Kịch bản 60s pill must be removed");
+    assert.equal(await page.locator('[data-testid="randomize-stim-btn"]').count(), 0, "Ngẫu nhiên button must be removed");
     await page.waitForSelector('[data-stem-field="pm25-danger"]');
 
     // Verify zero KIỂM THỬ / Tác động 3D / chip 4/4 / Code vừa thay đổi remain
@@ -280,10 +308,13 @@ async function runE2E() {
     const consoleTxtAfterStop = await page.locator('[data-testid="console-log-list"]').textContent();
     assert.ok(consoleTxtAfterStop?.includes("Quạt BẬT") && consoleTxtAfterStop?.includes("Đã dừng"), "Console must log Quạt BẬT and Đã dừng");
 
-    // Test "Đặt lại" smoothly restores environment defaults (38.5 / 520 / 27.8 / 64)
+    // Test "Đặt lại" smoothly restores environment defaults (38.5 / 520 / 27.8 / 64) and restore PM2.5 threshold to 100
     await page.click('[data-testid="reset-env-btn"]');
     await waitFor(async () => Number(await page.locator('[data-testid="stim-num-pm25"]').inputValue()) === 38.5, 4000);
-    await page.click('[data-testid="reset-starter-btn"]');
+    await page.click('[data-stem-field="pm25-warn"]');
+    await page.waitForSelector(".blocklyHtmlInput");
+    await page.fill(".blocklyHtmlInput", "100");
+    await page.keyboard.press("Enter");
     await page.waitForSelector('[data-stem-field="pm25-danger"]');
 
     // Trigger invalid danger <= warn inside Blockly (90 <= 100) and confirm inline error
@@ -370,28 +401,13 @@ async function runE2E() {
     await page.keyboard.press("Enter");
     await waitFor(async () => (await page.locator("#studio-lcd").textContent())?.includes("KHTN 8A Test"), 5000);
 
+    // Nộp bài runs the 60s autonomous evaluation, populates oscilloscope + serial + 100/100 grading + preserves LCD greeting
     await page.click('[data-testid="clear-console-btn"]');
     await page.click('[data-testid="ide-submit-btn"]');
     await waitFor(async () => {
       const objCount = await page.locator(".obj-item.passed").count();
       const consoleOut = await page.locator('[data-testid="console-log-list"]').textContent();
       return objCount === 4 && Boolean(consoleOut?.includes("Nộp bài: 100/100"));
-    }, 10000);
-
-    await page.click('[data-testid="randomize-stim-btn"]');
-    const randPmVal = Number(await page.locator('[data-testid="stim-num-pm25"]').inputValue());
-    assert.ok(Number.isFinite(randPmVal) && randPmVal >= 0 && randPmVal <= 500, "Randomize button must populate valid PM2.5");
-
-    // Switch to Auto 60s Mode and verify 100/100 grading with custom LCD greeting preserved
-    await page.click('[data-testid="env-mode-auto"]');
-    await page.selectOption("#studio-speed", "0");
-    await page.click('[data-testid="run-sim-btn"]');
-
-    await waitFor(async () => {
-      const runningAttr = await page.locator('[data-testid="run-sim-btn"]').getAttribute("data-running");
-      const disabled = await page.locator('[data-testid="run-sim-btn"]').isDisabled();
-      const objCount = await page.locator(".obj-item.passed").count();
-      return runningAttr === "false" && !disabled && objCount === 4;
     }, 15000);
 
     const studioLcd = await page.locator("#studio-lcd").textContent();

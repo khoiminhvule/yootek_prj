@@ -4,12 +4,12 @@
 
 **An interactive 3D Digital Twin, Scratch-style visual coding studio, and embedded MQTT IoT simulator tailored for middle-school (Grades 6–9) STEM classrooms.**
 
-Students wire virtual sensors to an ESP32 controller, program real-time air-quality logic with Scratch blocks or Python, visualize live 4-channel oscilloscope waveforms, and control a 3D monitoring station with zero physical hardware required.
+Students inspect a virtual 3D environmental station, program real-time air-quality control logic in Scratch blocks or Python inside a closed-loop physics sandbox, trace execution via a shared live Console drawer, analyze 4-channel oscilloscope waveforms, and control a real-time MQTT/SSE hardware twin with zero physical equipment required.
 
 <p>
   <img src="https://img.shields.io/badge/version-0.1.0-0284c7?style=flat-square" alt="Version 0.1.0" />
-  <img src="https://img.shields.io/badge/tests-18%2F18%20passing-10b981?style=flat-square" alt="Tests Passing" />
-  <img src="https://img.shields.io/badge/E2E%20%26%20Benchmark-Verified-10b981?style=flat-square" alt="E2E Verified" />
+  <img src="https://img.shields.io/badge/tests-20%2F20%20passing-10b981?style=flat-square" alt="20/20 Tests Passing" />
+  <img src="https://img.shields.io/badge/E2E%20%26%20Benchmark-Verified-10b981?style=flat-square" alt="E2E & Benchmark Verified" />
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/PostgreSQL-18.6%20%2B%20Prisma-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
   <img src="https://img.shields.io/badge/Three.js-0.187-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js" />
@@ -22,7 +22,7 @@ Students wire virtual sensors to an ESP32 controller, program real-time air-qual
 <img src="./docs/images/banner.png" width="900" alt="STEM Environmental Monitoring & IoT Platform — Hero Banner" />
 
 <br />
-<sub><em>3D Environmental Monitoring Station paired with the Scratch-style Blockly coding studio in <code>/simulation</code>.</em></sub>
+<sub><em>Closed-loop 3D Environmental Monitoring Studio (<code>/simulation</code>): high-PM2.5 stimulus drives real-time fan scrubbing, dust dispersion, BẬT/TẮT actuator chips, Scratch Zelos blocks, and live Console device logs.</em></sub>
 
 </div>
 
@@ -41,27 +41,27 @@ Students wire virtual sensors to an ESP32 controller, program real-time air-qual
 
 ## ✨ Overview & Implemented Features
 
-Hands-on IoT education is often blocked by fragile breadboard wiring, missing sensors, and complex embedded toolchains. This platform solves that by pairing a **full-stack PostgreSQL + MQTT digital twin** with a **browser-based Scratch & Python execution sandbox**, enabling an entire 30-student classroom to build, wire, code, debug, and grade an **Environmental Monitoring Station (Scenario #11)** measuring **PM2.5**, **CO₂**, **Temperature**, and **Humidity**.
+Hands-on IoT education is often blocked by fragile breadboard wiring, missing sensors, and complex embedded toolchains. This platform solves that by pairing a **full-stack PostgreSQL + MQTT digital twin** with a **closed-loop browser simulation sandbox**, enabling a 30-student classroom to explore, code, debug, and grade an **Environmental Monitoring Station (Scenario #11)** measuring **PM2.5**, **CO₂**, **Temperature**, and **Humidity**.
 
 ### 3D Digital Twin & Hardware Management (`/dioramas`)
-- [x] **5-Step Student Learning Hub (`/dioramas`)**: Clean start dashboard featuring a guided journey strip (*Explore → Wire → Program → Test → Evaluate*) and 3-card quick-launch workflow.
-- [x] **Procedural & Custom `.glb` 3D Stage (`/dioramas/:id/view`, `/model`)**: Real-time Three.js monitoring station with rotating purifier fan, AQI status LED, audio buzzer, dynamic 16×2 I2C LCD canvas texture, camera presets, and `.glb` mesh/animation binding support.
-- [x] **Live MQTT + SSE Synchronization**: Changes to virtual sensor presets or manual device toggles (`DO1` Fan, `DO2` LED, `DO3` Buzzer) stream over embedded Aedes MQTT and update connected browsers within milliseconds via Server-Sent Events (`/api/devices/events`).
-- [x] **Automated Blank-Kit Template Builder (`/diorama-templates`)**: Displays the standardized 8-device Scenario #11 hardware list and creates ready-to-wire student stations with one click.
-- [x] **Student-Friendly STEM Knowledge Library (`/learning-topics`)**: 5 middle-school topic cards rewritten in accessible everyday Vietnamese with expandable *Structure & Connections* and *Imagine It!* cards plus scientific clarifications (e.g., colorless/odorless CO₂, fan vs. filtration role).
+- [x] **Clean Student Station Hub (`/dioramas`)**: Streamlined landing dashboard with 3 quick-launch action cards, live SSE station telemetry overview, and a global **Light / Dark Theme** toggle (`src/theme.js`) across the entire web application.
+- [x] **High-Contrast Procedural & `.glb` 3D Stage (`/dioramas/:id/view`, `/model`)**: Real-time Three.js weather station resting on a high-contrast dark-slate workbench base so white housing, green ESP32 hardware, rotating purifier fan (with smooth acceleration/coast-down easing), rooftop AQI warning LED, expanding buzzer sound rings (with preloaded `/sounds/siren.wav` Web Audio controls), 16×2 I2C LCD canvas texture, and theme-calibrated radial PM2.5 / CO₂ particles remain vivid in both Light and Dark modes.
+- [x] **Live MQTT + SSE Synchronization**: Environmental stimuli and manual actuator toggles (`DO1` Fan, `DO2` LED, `DO3` Buzzer) flow through an embedded Aedes MQTT broker and stream to browsers in real time via Server-Sent Events (`/api/devices/events`).
+- [x] **Automated Blank-Kit Template Builder (`/diorama-templates`)**: Lists the standardized 8-device Scenario #11 hardware specification (zero pricing or supplier clutter) and provisions virtual blank stations with one click.
+- [x] **Focused STEM Knowledge Library (`/learning-topics`)**: 5 compact middle-school topic cards with aligned action buttons, independent non-stretching grid rows (`align-items: start`), and concise **Key Components** (`Các bộ phận cần nhận biết`) callouts.
 - [x] **Port & Pin Conflict Guard (`/gateways`, `/devices`)**: Enforces exclusive pin allocation (`AI1–AI4`, `DI1–DI8`, `DO1–DO8`) while allowing shared buses (`I2C`, `1-Wire`).
 
-### Scratch-Style Blockly & Python Coding Studio (`/simulation`)
-- [x] **Consolidated 4-Tab Workspace**: Unified navigation bar (`Wiring | Coding | Charts | Grading`) with green completion badges (`✓`), *Reset Starter* (`Bài mẫu`), and *Fullscreen Expand* (`Mở rộng`) on a single row.
-- [x] **Scratch Block Workspace (`Blockly 13.5` · `zelos` Renderer)**: 6-category Scratch palette (*Events*, *Control*, *Sensors*, *Operators*, *Display*, *Sound*) with hat blocks, nested C-blocks, hexagonal boolean reporters, `ON/OFF` dropdowns, and inline editable numeric/text pills.
-- [x] **Single Source of Truth Store (`state.thresholds`)**: Editing any threshold (`PM2.5`, `CO₂`, `Temperature`) or LCD greeting directly inside a Scratch block immediately updates the oscilloscope threshold guides, LCD preview, 3D station (`▶` send action), and auto-generated Python code without an "Apply" button.
-- [x] **Inline Block Validation & Execution Glow**: Highlights invalid configurations (`Danger <= Warning`) with a red SVG border, block warning badge, and alert banner, while illuminating active blocks live as frames execute.
-- [x] **Interactive Python Mode & 60 Hz Web Worker Sandbox**: Dual-mode toggle with an interactive Vietnamese line-by-line Python explainer (`#python-code-explainer`), quick scenario presets, manual sliders/randomizer, and a 60-second time-series simulation mode.
+### Closed-Loop Blockly & Python Coding Studio (`/simulation`)
+- [x] **Consolidated 4-Tab Workspace**: Minimal single-row tab navigation (`Wiring | Coding | Charts | Grading`) with green completion badges (`✓`), beginner-friendly **Wiring** summary (collapsing the advanced 8DI/8DO/4AI pin diagram into an optional accordion), and unified `[ Khối | Python ]` mode switching.
+- [x] **Scratch Block Workspace (`Blockly 13.5` · `zelos` Renderer)**: 6-category Scratch palette (*Events*, *Control*, *Sensors*, *Operators*, *Display*, *Sound*) with hat blocks, nested C-blocks, hexagonal conditions, inline editable thresholds/LCD text, and auto-rescaling (`fitWorkspace`) when panels resize.
+- [x] **Closed-Loop Physics & Unified Simulation Clock (`runStatus`)**: Both left and right **Run / Stop** controls share one `runStatus` (`idle | running | paused | error`) and one simulation clock (`0.5× / 1× / 2× / 5× / Tức thì`). Student programs read sensors and drive actuators (`quat`, `den_canh_bao`, `coi`, `man_hinh`, `print`); when the Fan turns ON, physics pulls PM2.5/CO₂/Temperature down smoothly on controlled sliders (`↓ đang giảm`, ~20 Hz DOM sync), while dragging a slider pauses physics on that variable without fighting the user.
+- [x] **Streamlined Environment Controls**: 5 smooth-animated quick scenarios (*Heavy Dust*, *Crowded Room*, *Severe Pollution*, *Clean Air*, *Reset*) paired with 4 live sliders and colored **`BẬT` / `TẮT`** HUD actuator chips.
+- [x] **Shared Docked Console Drawer (Blocks & Python)**: Collapsed to 1 line by default (`Console · 0 mục`), auto-expands on errors, caps at 500 entries with simulated timestamps `[t]`, displays student `print()` output, device state-change events, 10-second rapid Fan chatter warnings (`>= 6` toggles), system lifecycle events (*Started / Paused / Stopped*), and clickable Vietnamese syntax/runtime error lines (`Dòng X: ...`) that jump straight to the offending Python line or Blockly block while updating the line-by-line Vietnamese explainer.
+- [x] **Inline Block Validation & Execution Highlight**: Flags `Danger <= Warning` inline with a red SVG border and alert banner; highlights active running Blockly blocks or Python lines in real time; `Stop` immediately halts infinite loops and resets actuators to `TẮT` while preserving current environment values.
 
-### Real-Time 4-Channel Oscilloscope & Auto-Grading
-- [x] **Clean Multi-Channel Scope**: Single-row 3-chip channel filter (`All | PM2.5 & CO₂ | Temp & Actuators`), unified idle prompt banner, and live dashed threshold pills synced from Blockly.
-- [x] **Dual-Axis Channel 4**: Plots crisp digital `0/1` step square waves (*Fan*, *LED*, *Buzzer*) on the left Y-axis alongside continuous Power (`W`) on an independent right Y-axis.
-- [x] **4-Criteria Automated Rubric (`/simulation` Grading Tab)**: Automatically scores student programs (`0–100`), persists run history (`ScenarioRun`) in PostgreSQL, and surfaces actionable debugging hints.
+### Real-Time 4-Channel Oscilloscope & Observable Auto-Grading
+- [x] **Multi-Channel Oscilloscope (`Charts` Tab)**: Single-row 3-chip filter bar (`All | PM2.5 & CO₂ | Temp & Actuators`), live threshold guide pills synced from code, program print log (`Nhật ký chương trình`), and dual-axis **Channel 4** separating digital `0/1` step square waves (*Fan*, *LED*, *Buzzer*) from continuous Power (`W`).
+- [x] **One-Click `Nộp bài` Auto-Grading (`Grading` Tab)**: Executes the student's current Blockly or Python program against the 60-second environmental profile, grades all 4 Scenario #11 objectives (`0–100`) from observed device behavior, updates all 4 oscilloscope channels, and persists `ScenarioRun` records in PostgreSQL.
 
 ---
 
@@ -74,45 +74,46 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
     <td align="center" width="50%">
       <img src="./docs/images/home-dioramas.png" width="430" alt="Dioramas 3D Station Dashboard" />
       <br />
-      <sub><strong>Station Hub (<code>/dioramas</code>)</strong> — 5-step STEM journey strip, quick-launch cards, and live SSE station overview.</sub>
+      <sub><strong>Station Hub (<code>/dioramas</code>)</strong> — Quick-launch workflow cards, live SSE station status, and unified global Light/Dark switcher.</sub>
     </td>
     <td align="center" width="50%">
       <img src="./docs/images/station-3d-live.png" width="430" alt="3D Weather Station Live Telemetry & MQTT View" />
       <br />
-      <sub><strong>3D Digital Twin (<code>/dioramas/:id/view</code>)</strong> — Interactive Three.js station reacting live to MQTT/SSE sensor spikes.</sub>
+      <sub><strong>3D Digital Twin (<code>/dioramas/:id/view</code>)</strong> — High-contrast 3D station reacting over MQTT/SSE with fan scrubbing, AQI beacon, siren audio &amp; visible PM2.5 particles.</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./docs/images/simulation-scratch-blockly.png" width="430" alt="Scratch-Style Blockly Simulation Studio" />
+      <img src="./docs/images/simulation-scratch-blockly.png" width="430" alt="Dark Mode Scratch Blockly Studio & Console Drawer" />
       <br />
-      <sub><strong>Coding Studio (<code>/simulation</code>)</strong> — Consolidated 4-tab bar with Scratch C-blocks, hexagonal conditions, and inline LCD controls.</sub>
+      <sub><strong>Global Dark Theme (<code>/simulation</code>)</strong> — Synchronized dark navy 3D sky, Zelos dark Blockly blocks, colored <code>BẬT/TẮT</code> HUD chips, and expanded Console drawer.</sub>
     </td>
     <td align="center" width="50%">
       <img src="./docs/images/oscilloscope-dual-axis.png" width="430" alt="4-Channel Oscilloscope with Dual-Axis Channel 4" />
       <br />
-      <sub><strong>Oscilloscope Tab</strong> — Real-time PM2.5/CO₂ guides and Channel 4 separating digital 0/1 step waves from Power (W).</sub>
+      <sub><strong>4-Channel Oscilloscope (<code>/simulation</code> Charts)</strong> — Live threshold guides and dual-axis Channel 4 separating digital 0/1 step waves from continuous Power (W).</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/images/simulation-validation-error.png" width="430" alt="Inline Scratch Block Validation Warning" />
+      <br />
+      <sub><strong>Inline Block Validation</strong> — Red SVG border and Vietnamese alert banner triggered immediately when <code>Danger &lt;= Warning</code>.</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/images/learning-topics.png" width="430" alt="Aligned STEM Learning Topics Library" />
+      <br />
+      <sub><strong>STEM Knowledge Library (<code>/learning-topics</code>)</strong> — Evenly aligned card buttons and non-stretching expandable Key Components.</sub>
     </td>
   </tr>
 </table>
 
 <details>
-<summary><strong>📸 View Additional UI Captures (Inline Block Validation &amp; Mobile 390×844 Sheet)</strong></summary>
+<summary><strong>📱 View Mobile Layout Capture (390×844 Responsive Bottom Sheet)</strong></summary>
 <br />
-<table>
-  <tr>
-    <td align="center" width="55%">
-      <img src="./docs/images/simulation-validation-error.png" width="460" alt="Inline Scratch Block Validation Warning" />
-      <br />
-      <sub><strong>Inline Block Validation</strong> — Red outline and alert banner triggered immediately when <code>Danger &lt;= Warning</code>.</sub>
-    </td>
-    <td align="center" width="45%">
-      <img src="./docs/images/mobile-responsive.png" width="240" alt="Responsive Mobile Bottom Sheet at 390x844" />
-      <br />
-      <sub><strong>Mobile View (<code>390×844</code>)</strong> — Zero horizontal overflow with bottom-sheet tabs and Blockly canvas.</sub>
-    </td>
-  </tr>
-</table>
+<img src="./docs/images/mobile-responsive.png" width="260" alt="Responsive Mobile Layout at 390x844" />
+<br />
+<sub><strong>Mobile View (<code>390×844</code>)</strong> — Zero horizontal overflow with 3D dust visualization and sticky bottom sheet drawer.</sub>
 </details>
 
 </div>
@@ -125,11 +126,11 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 
 | Layer | Technologies & Key Libraries | Purpose |
 | :--- | :--- | :--- |
-| **Frontend UI & Graphics** | Vanilla JS (ESM), Vite `^7.3.8`, Three.js `^0.187.0`, Custom WCAG AA CSS + 47 SVG Icons | Single-page two-web app (`/dioramas` & `/simulation`), 3D station renderer, GLTF/GLB loader, responsive Mobile bottom sheet |
-| **Visual Coding & Sandbox** | Blockly `^13.5.0` (`zelos` renderer), Web Workers (`simWorker.js`), HTML5 Canvas | Scratch-style 6-category block editor, custom Python transpiler & line explainer, isolated 60 Hz frame simulation, 4-channel oscilloscope |
+| **Frontend UI & Graphics** | Vanilla JS (ESM), Vite `^7.3.8`, Three.js `^0.187.0`, Global Light/Dark CSS + 49 SVG Icons, Web Audio API (`/sounds/siren.wav`) | Two-web SPA (`/dioramas` & `/simulation`), high-contrast 3D station & GLB loader, siren synthesis/playback, mobile bottom sheet |
+| **Visual Coding & Sandbox** | Blockly `^13.5.0` (`zelos` renderer), Web Workers (`simWorker.js`), HTML5 Canvas | Scratch-style 6-category block editor, Python-to-JS compiler with line tracing & Vietnamese error diagnostics, 60 Hz physics sandbox, 4-channel oscilloscope |
 | **Backend & Real-Time IoT** | Node.js `>=20`, Express `^4.21.2`, Aedes `^0.51.3`, MQTT.js `^5.10.4`, Multer `^1.4.5`, Zod `^3.24.2` | REST API, Server-Sent Events (`/api/devices/events`), embedded MQTT broker (`stem/<mac>/...`), virtual ESP32 hardware loop, `.glb` uploads |
 | **Database & ORM** | PostgreSQL `18.6` (`@embedded-postgres/windows-x64` / `pg`), Prisma ORM `^6.5.0` | Persistent local DB cluster (`server/data/pgdata/`), schema migrations, idempotent seeding, run history & telemetry storage |
-| **Testing & QA** | Vitest `^3.0.0`, Supertest `^7.0.0`, Playwright Core `^1.65.1` | Unit/service/API/MQTT integration suites, headless Chromium WebGL E2E checks, 30-student classroom concurrency benchmark |
+| **Testing & QA** | Vitest `^3.0.0`, Supertest `^7.0.0`, Playwright Core `^1.65.1` | Unit/service/API/MQTT integration suites (`20/20`), headless Chromium WebGL E2E checks, 30-student concurrency benchmark |
 
 ### Data-Flow Architecture
 
@@ -137,7 +138,7 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 +-----------------------------------------------------------------------+
 | Browser SPA (Vite / Three.js 3D / Blockly Zelos / Web Worker Python)  |
 |   ├── /dioramas ───────► REST API + EventSource (/api/devices/events) |
-|   └── /simulation ─────► Sandboxed Web Worker (16-float 60Hz frames)  |
+|   └── /simulation ─────► Closed-Loop Web Worker (env ◄► code ◄► 3D)   |
 +-----------------------------+-----------------------------+-----------+
                               | HTTP/JSON + SSE             | MQTT/TCP
                               ▼                             ▼
@@ -158,12 +159,14 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 
 ```text
 .
-├── .agents/                    # Workspace automation rules & session state checkpoints
+├── .agents/                    # Workspace rules & session state checkpoints
 ├── docs/                       # Architecture specs, plans, sanitized research & README assets
-│   ├── images/                 # Screenshot placeholders referenced in README.md
+│   ├── images/                 # 9 fresh UI, 3D, Console, oscilloscope, mobile & QA captures
 │   ├── plans/                  # Implementation, architecture & bug-audit documentation
 │   ├── research/               # Sanitized hardware/curriculum specifications
-│   └── rules/                  # Human-readable rule & session state mirrors
+│   └── rules/                  # Rule & session state mirrors
+├── public/
+│   └── sounds/siren.wav        # Preloaded WAV audio asset for buzzer alarm playback
 ├── server/
 │   ├── index.js                # Unified Express + MQTT + Virtual ESP32 + Prisma entrypoint
 │   ├── data/                   # Persistent local PostgreSQL cluster (pgdata/, gitignored)
@@ -182,24 +185,26 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 │   │   └── virtual/            # Stateful VirtualGateway & room environmental physics
 │   └── tests/
 │       ├── fixtures/
-│       │   └── realworld_dummy_data.json  # H1–H9 hypotheses, 24h school-day trace & load profile
+│       │   └── realworld_dummy_data.json  # H1–H10 hypotheses, 24h school-day trace & load profile
 │       ├── benchmark.realworld.mjs        # 30-student API/SSE + Chromium real-world benchmark
 │       ├── phase1.seed.test.js            # Schema & idempotent seeding tests
 │       ├── phase2.services.test.js        # Calibration & rule-engine unit tests
 │       ├── phase3.api.test.js             # Express + Supertest API & .glb cascade tests
 │       ├── phase45.mqtt.test.js           # Embedded Aedes MQTT soak & ACK timeout tests
-│       ├── phase6.sim.test.js             # Simulation transpiler & 4-objective grading tests
+│       ├── phase6.sim.test.js             # Transpiler, line-error, Console event & chatter tests
 │       └── phase6.e2e.mjs                 # Playwright Web 1 + Web 2 + restart persistence E2E
 ├── src/
-│   ├── main.js                 # Client-side SPA router & shell navigation
-│   ├── style.css               # Design tokens, WCAG AA components & Scratch Blockly styling
-│   ├── icons.js                # Reusable SVG icon registry (47 icons)
+│   ├── main.js                 # Client-side SPA router, global theme toggle & shell navigation
+│   ├── theme.js                # Persistent Light/Dark theme store & DOM subscriber
+│   ├── style.css               # Design tokens, Light/Dark palettes, Console drawer & Scratch CSS
+│   ├── icons.js                # Reusable SVG icon registry (49 icons)
 │   ├── api/client.js           # Fetch wrappers & auto-reconnecting SSE client
+│   ├── audio/sirenAudio.js     # Web Audio + HTMLAudioElement buzzer loop with fade-out & volume
 │   ├── data/scenario11.js      # Hardware metadata, AQI formulas, LCD formatting & starter code
 │   ├── dioramas/               # Web 1 views (Station hub, 3D viewer, templates, topics, ports)
-│   ├── scene/station3d.js      # Three.js procedural weather station & GLB animation runtime
+│   ├── scene/station3d.js      # Three.js high-contrast weather station, particles & fan easing
 │   ├── sim/                    # Python-to-JS compiler, 16-float frame layout & Web Worker
-│   └── simulation/             # Web 2 views (Studio shell, Scratch Blockly editor, 4-ch scope)
+│   └── simulation/             # Web 2 views (Studio shell, Blockly Zelos editor, Console, 4-ch scope)
 ├── index.html
 ├── package.json
 ├── vite.config.js
@@ -210,7 +215,7 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 
 ## 🧪 Testing & Quality Assurance
 
-Quality is continuously verified across four layers: **Vitest unit/integration tests (`5/5` files, `18/18` passing)**, **Playwright WebGL End-to-End tests**, **database restart persistence checks**, and an automated **30-student Real-World Hypothesis & Performance Benchmark** (`npm run test:bench`).
+Quality is verified continuously across four automated layers: **Vitest unit/integration suites (`5/5` files, `20/20` tests)**, **Playwright WebGL End-to-End tests**, **PostgreSQL server-restart persistence checks**, and a **30-student Real-World Hypothesis & Performance Benchmark** (`npm run test:bench`).
 
 ### Key Test Cases Summary
 
@@ -220,36 +225,37 @@ Quality is continuously verified across four layers: **Vitest unit/integration t
 | **P2-RULE** | `phase2.services.test.js` | Port conflict guards, ADC calibration & hysteresis rules | Exclusive `AI/DI/DO` conflicts blocked; shared `I2C`/`1-Wire` allowed | `PASS` |
 | **P3-API** | `phase3.api.test.js` | REST contract (`/templates`, `.glb` upload/delete cascade) | Zero pricing/CSV leaks; `.glb` cascading cleanup verified via Supertest | `PASS` |
 | **P45-MQTT** | `phase45.mqtt.test.js` | Embedded Aedes closed-loop spike & `drop_ack` timeout | `STEM-ENV-01` toggles `DO1/DO2/DO3`, recovers clean, enforces ACK timeouts | `PASS` |
-| **P6-SIM** | `phase6.sim.test.js` | Python floor division, port remapping, 60s starter program | `3,600+` 60 Hz frames, `100/100` score, custom LCD line & recovery `0/0/0` | `PASS` |
-| **E2E-FULL** | `phase6.e2e.mjs` | Live Chromium Web 1 + Web 2 (`4 tabs`, Blockly errors, restart) | Zero `pageerror`s, inline LCD/validation sync, DB runs survive restart | `PASS` |
-| **BENCH-H1..9** | `benchmark.realworld.mjs` | Hypothetical extremes (`H1–H9`), 24h school trace & 30-student load | `24/24` trace matches, `0%` API errors, `15/15` SSE fan-out `<= 71 ms` | `PASS` |
+| **P6-SIM** | `phase6.sim.test.js` | Transpiler scoping, Vietnamese line errors, Console events & 10s Fan chatter | Exact `Dòng X` syntax/runtime errors, state-change events, hysteresis scrubbing | `PASS` |
+| **E2E-FULL** | `phase6.e2e.mjs` | Live Chromium Web 1 + Web 2 (`4 tabs`, Console jump-to-line, infinite-loop Stop, `/learning-topics` row alignment, restart) | Zero `pageerror`s, synced controls, `Nộp bài` `100/100`, DB runs survive restart | `PASS` |
+| **BENCH-H1..10** | `benchmark.realworld.mjs` | Hypotheses (`H1–H10`), 24h school trace & 30-student API/SSE/Chromium load | `24/24` trace matches, `0%` API errors, `15/15` SSE fan-out, `0 px` overflow | `PASS` |
 
 <details>
-<summary><strong>📊 Measured Real-World Benchmark Metrics (<code>npm run test:bench</code> — 30 Concurrent Students)</strong></summary>
+<summary><strong>📊 Measured Benchmark Metrics (<code>npm run test:bench</code> — Latest Run)</strong></summary>
 
 - **Hypotheses & Classroom Trace**:
-  - `H1`–`H6` (Clean air, crowded CO₂, chalk PM2.5, midday heat `34.5 °C`, hazardous spike, 4 strict `>` boundary checks): **100% pass**
-  - `H7` Auto 60s full run & clean recovery: **`100/100`**, `3,630` frames computed in **`17.68 ms`** (Node) / **`734.5 ms`** (Browser Web Worker)
-  - `H8` Custom Scratch thresholds + invalid `danger <= warn` check & `H9` invalid API sensor rejection (`HTTP 400`): **100% pass**
-  - `24/24` school-day telemetry trace (`07:00–16:50` across classroom, lab, schoolyard): **100% match** in `191.6 ms`
+  - `H1`–`H6` (Clean baseline, crowded CO₂, chalk PM2.5, midday heat, severe pollution, 4 strict `>` boundary checks): **100% pass**
+  - `H7` Auto 60s full run & clean recovery: **`100/100`**, `3,606` frames computed in **`44.66 ms`** (Node) / **`858.8 ms`** (Browser `Nộp bài` Web Worker)
+  - `H8`–`H10` Custom Scratch thresholds + invalid `danger <= warn` rejection, API HTTP 400 validation (`6/6`), & manual-mode Fan scrubbing + hysteresis recovery (`PM2.5 -> 79.1`, `Fan=0`): **100% pass**
+  - `24/24` school-day telemetry trace: **100% match** in `463.9 ms`
 - **Backend HTTP & SSE Concurrency (`30` concurrent requests/endpoint, `0` errors)**:
-  - `GET /api/dioramas`: `p50 = 35.59 ms` | `p95 = 38.84 ms` | `749.3 req/s`
-  - `GET /api/templates`: `p50 = 24.49 ms` | `p95 = 27.38 ms` | `1,047.7 req/s`
-  - `GET /api/learning-topics`: `p50 = 29.18 ms` | `p95 = 32.74 ms` | `887.6 req/s`
-  - `POST /api/dioramas/:id/stimuli`: `p50 = 57.06 ms` | `p95 = 60.42 ms` | `468.1 req/s`
-  - `POST /api/scenarios/:id/runs`: `p50 = 54.10 ms` | `p95 = 55.83 ms` | `504.5 req/s`
-  - `15` concurrent `/api/devices/events` SSE streams: **15/15 delivered in `p95 = 42.41 ms` (`max = 70.89 ms`)**
+  - `GET /api/dioramas`: `p50 = 63.52 ms` | `p95 = 85.76 ms` | `332.1 req/s`
+  - `GET /api/templates`: `p50 = 38.46 ms` | `p95 = 47.71 ms` | `620.0 req/s`
+  - `GET /api/learning-topics`: `p50 = 52.15 ms` | `p95 = 58.81 ms` | `475.5 req/s`
+  - `POST /api/dioramas/:id/stimuli`: `p50 = 78.88 ms` | `p95 = 81.36 ms` | `339.7 req/s`
+  - `POST /api/scenarios/:id/runs`: `p50 = 88.84 ms` | `p95 = 90.08 ms` | `308.7 req/s`
+  - `15` concurrent `/api/devices/events` SSE streams: **15/15 delivered in `p95 = 60.29 ms` (`max = 106.54 ms`)**
 - **Playwright Chromium Route Load & Layout**:
-  - `/simulation` Desktop (`1280×800`): `Load = 1,820.7 ms` | `Interactive = 1,856.4 ms` | `Overflow = 0 px`
-  - `/simulation` Mobile (`390×844`): `Load = 907.5 ms` | `Interactive = 938.7 ms` | `Overflow = 0 px`
-  - `/diorama-templates`: `Load = 302.3 ms` | `Interactive = 424.5 ms` | `Overflow = 0 px`
+  - `/simulation` Desktop (`1280×800`): `Load = 2,827.2 ms` | `Interactive = 2,897.9 ms` | `Overflow = 0 px`
+  - `/simulation` Mobile (`390×844`): `Load = 1,825.4 ms` | `Interactive = 1,894.0 ms` | `Overflow = 0 px`
+  - `/learning-topics`: `Load = 254.0 ms` | `Interactive = 332.7 ms` | `Overflow = 0 px`
+  - `/diorama-templates`: `Load = 328.0 ms` | `Interactive = 435.7 ms` | `Overflow = 0 px`
 
 </details>
 
 ### Running the Test Suite
 
 ```bash
-# Run all Vitest unit, integration, API, MQTT & simulation tests (5 files, 18 tests)
+# Run all Vitest unit, integration, API, MQTT & simulation tests (5 files, 20 tests)
 npm test
 
 # Run individual phase test files
@@ -257,7 +263,7 @@ npm run test:phase1    # Prisma schema & idempotent seeding
 npm run test:phase2    # Services, calibration & rule engine
 npm run test:phase3    # REST API & SSE contract + .glb cleanup
 npm run test:phase45   # Embedded Aedes MQTT broker & Virtual ESP32 soak tests
-npm run test:phase6    # Python transpiler & 4-objective grading
+npm run test:phase6    # Python transpiler, line errors, Console events & chatter
 
 # Build frontend & run full Playwright E2E + server restart verification
 npm run build && npm run test:e2e
@@ -269,7 +275,7 @@ npm run test:bench
 <div align="center">
   <img src="./docs/images/test-results.png" width="840" alt="Automated Test & Benchmark Execution Results" />
   <br />
-  <sub><em>Verified output of <code>npm test</code> (5/5 suites, 18/18 tests) and <code>npm run test:bench</code> (hypotheses H1–H9 &amp; 30-student concurrent load).</em></sub>
+  <sub><em>Verified results across <code>npm run build</code>, <code>npm test</code> (5/5 suites, 20/20 tests), <code>npm run test:e2e</code>, and <code>npm run test:bench</code>.</em></sub>
 </div>
 
 ---
@@ -277,7 +283,7 @@ npm run test:bench
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **Node.js** `>= 20.0.0` (verified on `v24.14.1`) and **npm**
+- **Node.js** `>= 20.0.0` and **npm**
 - **Google Chrome** or **Microsoft Edge** installed locally *(required only for running Playwright Chromium tests: `test:e2e` and `test:bench`)*
 - *No external PostgreSQL, Redis, or MQTT container is required* — local PostgreSQL (`18.6`) and the Aedes MQTT broker are managed automatically inside the repository.
 
@@ -285,8 +291,8 @@ npm run test:bench
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/<your-org>/stem-monitoring-iot-platform.git
-cd stem-monitoring-iot-platform
+git clone https://github.com/khoiminhvule/yootek_prj.git
+cd yootek_prj
 
 # 2. Install dependencies
 npm install
@@ -311,7 +317,7 @@ npm run db:seed
 ```bash
 npm run dev
 ```
-Open **`http://localhost:5173/dioramas`** (Digital Twin Hub) or **`http://localhost:5173/simulation`** (Coding & 3D Studio).
+Open **`http://localhost:5173/dioramas`** (Digital Twin Hub) or **`http://localhost:5173/simulation`** (Closed-Loop Coding & 3D Studio).
 
 **Production Mode** *(Single unified Express server serving `dist/`, APIs, SSE & MQTT)*:
 
@@ -323,6 +329,8 @@ Open **`http://localhost:3001/dioramas`** or **`http://localhost:3001/simulation
 
 ---
 
+## 🗺️ Current Limitations & Future Roadmap
 
 - [ ] **Physical ESP32 WebSerial & MicroPython Flashing**: Allow students to flash generated code directly from the Coding Studio onto real USB-connected ESP32 boards.
 - [ ] **Instructor Analytics Dashboard**: Aggregate live classroom progress, submission scores, and common debugging pitfalls across active lab sessions.
+- [ ] **Multi-Scenario Expansion**: Extend the closed-loop 3D + Blockly/Python sandbox beyond Scenario #11 to additional middle-school STEM kits (Smart Greenhouse, Automated Flood Gate).
