@@ -44,7 +44,8 @@ Students inspect a virtual 3D environmental station, program real-time air-quali
 Hands-on IoT education is often blocked by fragile breadboard wiring, missing sensors, and complex embedded toolchains. This platform solves that by pairing a **full-stack PostgreSQL + MQTT digital twin** with a **closed-loop browser simulation sandbox**, enabling a 30-student classroom to explore, code, debug, and grade an **Environmental Monitoring Station (Scenario #11)** measuring **PM2.5**, **CO₂**, **Temperature**, and **Humidity**.
 
 ### 3D Digital Twin & Hardware Management (`/dioramas`)
-- [x] **Clean Student Station Hub (`/dioramas`)**: Streamlined landing dashboard with 3 quick-launch action cards, live SSE station telemetry overview, and a global **Light / Dark Theme** toggle (`src/theme.js`) across the entire web application.
+- [x] **Embedded-Ready YooLab Branding & Global Theme**: Features the shared **YooLab** navbar logo (`public/yoolab-logo.svg` — `#195658` teal in Light Mode, auto-inverted white in Dark Mode), a custom monitoring-station favicon (`public/favicon.svg`), Open Graph metadata (`index.html`), and a global **Light / Dark Theme** toggle (`src/theme.js`) across the entire web application.
+- [x] **Clean Student Station Hub (`/dioramas`)**: Streamlined landing dashboard with 3 quick-launch action cards and live SSE station telemetry overview.
 - [x] **High-Contrast Procedural & `.glb` 3D Stage (`/dioramas/:id/view`, `/model`)**: Real-time Three.js weather station resting on a high-contrast dark-slate workbench base so white housing, green ESP32 hardware, rotating purifier fan (with smooth acceleration/coast-down easing), rooftop AQI warning LED, expanding buzzer sound rings (with preloaded `/sounds/siren.wav` Web Audio controls), 16×2 I2C LCD canvas texture, and theme-calibrated radial PM2.5 / CO₂ particles remain vivid in both Light and Dark modes.
 - [x] **Live MQTT + SSE Synchronization**: Environmental stimuli and manual actuator toggles (`DO1` Fan, `DO2` LED, `DO3` Buzzer) flow through an embedded Aedes MQTT broker and stream to browsers in real time via Server-Sent Events (`/api/devices/events`).
 - [x] **Automated Blank-Kit Template Builder (`/diorama-templates`)**: Lists the standardized 8-device Scenario #11 hardware specification (zero pricing or supplier clutter) and provisions virtual blank stations with one click.
@@ -55,7 +56,10 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 - [x] **Consolidated 4-Tab Workspace**: Minimal single-row tab navigation (`Wiring | Coding | Charts | Grading`) with green completion badges (`✓`), beginner-friendly **Wiring** summary (collapsing the advanced 8DI/8DO/4AI pin diagram into an optional accordion), and unified `[ Khối | Python ]` mode switching.
 - [x] **Scratch Block Workspace (`Blockly 13.5` · `zelos` Renderer)**: 6-category Scratch palette (*Events*, *Control*, *Sensors*, *Operators*, *Display*, *Sound*) with hat blocks, nested C-blocks, hexagonal conditions, inline editable thresholds/LCD text, and auto-rescaling (`fitWorkspace`) when panels resize.
 - [x] **Closed-Loop Physics & Unified Simulation Clock (`runStatus`)**: Both left and right **Run / Stop** controls share one `runStatus` (`idle | running | paused | error`) and one simulation clock (`0.5× / 1× / 2× / 5× / Tức thì`). Student programs read sensors and drive actuators (`quat`, `den_canh_bao`, `coi`, `man_hinh`, `print`); when the Fan turns ON, physics pulls PM2.5/CO₂/Temperature down smoothly on controlled sliders (`↓ đang giảm`, ~20 Hz DOM sync), while dragging a slider pauses physics on that variable without fighting the user.
-- [x] **Streamlined Environment Controls**: 5 smooth-animated quick scenarios (*Heavy Dust*, *Crowded Room*, *Severe Pollution*, *Clean Air*, *Reset*) paired with 4 live sliders and colored **`BẬT` / `TẮT`** HUD actuator chips.
+- [x] **Unified 3-Tier Simulation Control Deck (`.studio-control-deck`)**: Consolidates playback, telemetry, and environment controls into one uniform-color panel divided cleanly into 3 horizontal sections:
+  - *Tier 1 (Playback & Hardware)*: Primary `Chạy thử / Dừng` CTA, `Tạm dừng`, speed selector, compact `Đổi trang LCD` and `Âm còi` volume controls, plus the integrated `Tiến trình mô phỏng` scrubber.
+  - *Tier 2 (Telemetry & Actuator Cluster)*: 16×2 LCD paired with 3 soft color-coded sensor cards (`PM2.5`, `CO₂`, `Temp / Humidity`), glowing LED status pills (`● Quạt`, `● Đèn`, `● Còi`), and a `tabular-nums` simulation clock pill.
+  - *Tier 3 (Environment Controls)*: 4 smooth-animated quick presets (*Heavy Dust*, *Crowded Room*, *Severe Pollution*, *Clean Air*), compact *Reset*, and borderless 2×2 sensor sliders.
 - [x] **Shared Docked Console Drawer (Blocks & Python)**: Collapsed to 1 line by default (`Console · 0 mục`), auto-expands on errors, caps at 500 entries with simulated timestamps `[t]`, displays student `print()` output, device state-change events, 10-second rapid Fan chatter warnings (`>= 6` toggles), system lifecycle events (*Started / Paused / Stopped*), and clickable Vietnamese syntax/runtime error lines (`Dòng X: ...`) that jump straight to the offending Python line or Blockly block while updating the line-by-line Vietnamese explainer.
 - [x] **Inline Block Validation & Execution Highlight**: Flags `Danger <= Warning` inline with a red SVG border and alert banner; highlights active running Blockly blocks or Python lines in real time; `Stop` immediately halts infinite loops and resets actuators to `TẮT` while preserving current environment values.
 
@@ -166,6 +170,8 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 │   ├── research/               # Sanitized hardware/curriculum specifications
 │   └── rules/                  # Rule & session state mirrors
 ├── public/
+│   ├── favicon.svg             # Custom Trạm Quan Trắc STEM monitoring-tower tab icon
+│   ├── yoolab-logo.svg         # Shared YooLab brand logo (adaptive Light/Dark header)
 │   └── sounds/siren.wav        # Preloaded WAV audio asset for buzzer alarm playback
 ├── server/
 │   ├── index.js                # Unified Express + MQTT + Virtual ESP32 + Prisma entrypoint
@@ -205,6 +211,7 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 │   ├── scene/station3d.js      # Three.js high-contrast weather station, particles & fan easing
 │   ├── sim/                    # Python-to-JS compiler, 16-float frame layout & Web Worker
 │   └── simulation/             # Web 2 views (Studio shell, Blockly Zelos editor, Console, 4-ch scope)
+├── CLAUDE.md                   # Concise architecture, data-flow & convention reference
 ├── index.html
 ├── package.json
 ├── vite.config.js
