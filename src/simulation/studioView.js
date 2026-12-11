@@ -406,12 +406,43 @@ export function renderSimulationStudio(container) {
     onboardDismissed = false;
   }
 
-  const unifiedSensors = {
-    pm25: 38.5,
-    co2: 520,
-    temp: 27.8,
-    humidity: 64
+  const SENSOR_BOUNDS = {
+    pm25: [0, 500],
+    co2: [400, 5000],
+    temp: [0, 50],
+    humidity: [20, 100]
   };
+
+  let preloadedScenario = null;
+  const unifiedSensors = { ...DEFAULT_ENV_SENSORS };
+  try {
+    const qs = new URLSearchParams(window.location.search);
+    const hasSensorParam = ["pm25", "co2", "temp", "humidity"].some((k) => qs.has(k));
+    if (hasSensorParam) {
+      for (const key of ["pm25", "co2", "temp", "humidity"]) {
+        if (!qs.has(key)) continue;
+        const parsed = Number(qs.get(key));
+        if (Number.isFinite(parsed)) {
+          const [minV, maxV] = SENSOR_BOUNDS[key];
+          const clamped = Math.max(minV, Math.min(maxV, parsed));
+          unifiedSensors[key] = key === "pm25" || key === "temp" ? Math.round(clamped * 10) / 10 : Math.round(clamped);
+        }
+      }
+      preloadedScenario = {
+        key: qs.get("scenario") || "custom",
+        title: qs.get("title") || "Tình huống thực tế"
+      };
+    }
+  } catch {
+    // ignore malformed URL params
+  }
+
+  const initialAqi = computeAqi(unifiedSensors.pm25, unifiedSensors.co2).score;
+  const initialLcdLines = formatLcd1602Lines({
+    lcdGreeting: DEFAULT_THRESHOLDS.lcdLine1,
+    pm25: unifiedSensors.pm25,
+    co2: unifiedSensors.co2
+  });
 
   const state = {
     controllerId: CONTROLLERS[0].id,
@@ -432,26 +463,19 @@ export function renderSimulationStudio(container) {
     serialLines: [],
     latestFrame: {
       t: 0,
-      pm25: 38.5,
-      co2: 520,
-      temp: 27.8,
-      humidity: 64,
-      aqi: 39,
+      pm25: unifiedSensors.pm25,
+      co2: unifiedSensors.co2,
+      temp: unifiedSensors.temp,
+      humidity: unifiedSensors.humidity,
+      aqi: initialAqi,
       fanOn: false,
       ledOn: false,
       buzzerOn: false,
       diMask: 0,
       doMask: 0,
       aiVolts: [0.25, 0.09, 1.83],
-      lcdLines: ["Tram Quan Trac  ", "PM:38 CO2:520   "]
+      lcdLines: initialLcdLines
     }
-  };
-
-  const SENSOR_BOUNDS = {
-    pm25: [0, 500],
-    co2: [400, 5000],
-    temp: [0, 50],
-    humidity: [20, 100]
   };
 
   const oscilloscope = new OscilloscopePanel();
@@ -772,10 +796,25 @@ export function renderSimulationStudio(container) {
         <!-- LEFT PANEL: 3D Station, Playback, LCD+HUD, Environmental Controls, Execution Mode & Mission Progress -->
         <section class="studio-panel-left">
           <div class="card" style="padding:0.8rem 1rem">
-            <h2 style="margin:0 0 0.25rem;font-size:1.08rem" id="studio-mission-title">Trạm quan trắc môi trường – Thực hành KHTN</h2>
-            <p style="font-size:0.9rem;color:var(--text-muted);margin:0;line-height:1.5" id="studio-mission-story">
-              Lắp ghép khối lệnh để đọc bụi mịn PM2.5, khí CO₂, nhiệt độ, độ ẩm, hiển thị lên màn hình LCD và tự động bật quạt, đèn, còi khi không khí bị ô nhiễm.
-            </p>
+            <div class="studio-mission-head">
+              <div style="min-width:0;flex:1">
+                <h2 style="margin:0 0 0.25rem;font-size:1.08rem" id="studio-mission-title">Trạm quan trắc môi trường – Thực hành KHTN</h2>
+                <p style="font-size:0.9rem;color:var(--text-muted);margin:0;line-height:1.5" id="studio-mission-story">
+                  Lắp ghép khối lệnh để đọc bụi mịn PM2.5, khí CO₂, nhiệt độ, độ ẩm, hiển thị lên màn hình LCD và tự động bật quạt, đèn, còi khi không khí bị ô nhiễm.
+                </p>
+              </div>
+              <a
+                class="btn btn-sm studio-loop-btn"
+                href="/learning-topics"
+                data-link
+                data-testid="goto-topics-btn"
+                title="Mở thư viện Kiến thức STEM"
+              >
+                ${icon("book", { size: 15 })}
+                <span>Kiến thức STEM</span>
+                ${icon("arrow-right", { size: 14 })}
+              </a>
+            </div>
             ${
               onboardDismissed
                 ? ""
@@ -2934,6 +2973,18 @@ export function renderSimulationStudio(container) {
   renderShell();
   const stage = document.getElementById("studio-3d-stage");
   scene3d = new StationScene3D(stage);
+  if (preloadedScenario) {
+    scene3d.updateState({
+      pm25: state.latestFrame.pm25,
+      co2: state.latestFrame.co2,
+      temp: state.latestFrame.temp,
+      humidity: state.latestFrame.humidity,
+      aqi: state.latestFrame.aqi,
+      lcdLines: state.latestFrame.lcdLines
+    });
+    updateHudAndLcd();
+    showToast(`Đã nạp tình huống: ${preloadedScenario.title} — bấm Chạy thử để quan sát!`, "info");
+  }
 
   if (typeof ResizeObserver !== "undefined") {
     const rightPanelEl = document.getElementById("studio-panel-right");

@@ -36,11 +36,14 @@ function disposeObjectTree(root) {
  * Used by both Web 1 (/dioramas/:id/view, /model) and Web 2 (/simulation).
  */
 export class StationScene3D {
-  constructor(container, { onObjectClick = null } = {}) {
+  constructor(container, { onObjectClick = null, onBackgroundClick = null, onObjectHover = null } = {}) {
     this.container = container;
     this.onObjectClick = onObjectClick;
+    this.onBackgroundClick = onBackgroundClick;
+    this.onObjectHover = onObjectHover;
     this.disposed = false;
     this.webglReady = false;
+    this.hoveredObjectName = null;
 
     this.state = {
       pm25: 38.5,
@@ -489,6 +492,7 @@ export class StationScene3D {
       this.boardGroup.add(aiLed);
     }
 
+    setObjectNameRecursive(this.boardGroup, "ESP32_Board");
     this.proceduralGroup.add(this.boardGroup);
   }
 
@@ -592,6 +596,51 @@ export class StationScene3D {
     this.lcdTexture.needsUpdate = true;
   }
 
+  #getInteractiveGroups() {
+    return [
+      this.dustGroup,
+      this.co2Group,
+      this.dhtGroup,
+      this.buttonGroup,
+      this.lcdGroup,
+      this.fanGroup,
+      this.ledGroup,
+      this.buzzerGroup,
+      this.boardGroup
+    ].filter(Boolean);
+  }
+
+  #pickObjectAtClientPos(clientX, clientY) {
+    if (!this.webglReady || !this.renderer?.domElement) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const targetRoot = this.sceneType === "glb" && this.glbGroup ? this.glbGroup : this.proceduralGroup;
+    if (!targetRoot) return null;
+    const hits = this.raycaster.intersectObjects(targetRoot.children, true);
+    for (const hit of hits) {
+      const objName =
+        this.sceneType === "glb"
+          ? hit.object.name || hit.object.parent?.name
+          : hit.object.userData?.stationObjectName;
+      if (objName) return objName;
+    }
+    return null;
+  }
+
+  #applyHighlightScales() {
+    if (this.sceneType === "glb") return;
+    for (const grp of this.#getInteractiveGroups()) {
+      const isSelected = grp.name === this.selectedObjectName;
+      const isHovered = grp.name === this.hoveredObjectName;
+      grp.scale.setScalar(isSelected ? 1.08 : isHovered ? 1.04 : 1.0);
+    }
+  }
+
   #bindPointerAndResize() {
     this.raycaster = new THREE.Raycaster();
     this.pointerDownPos = null;
@@ -600,36 +649,37 @@ export class StationScene3D {
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
     };
 
+    this._onPointerMove = (e) => {
+      if (!this.webglReady || (!this.onObjectClick && !this.onObjectHover)) return;
+      const objName = this.#pickObjectAtClientPos(e.clientX, e.clientY);
+      if (this.renderer?.domElement) {
+        this.renderer.domElement.style.cursor = objName ? "pointer" : "grab";
+      }
+      if (objName !== this.hoveredObjectName) {
+        this.hoveredObjectName = objName;
+        this.#applyHighlightScales();
+      }
+      if (this.onObjectHover) {
+        this.onObjectHover(objName, { clientX: e.clientX, clientY: e.clientY });
+      }
+    };
+
     this._onPointerUp = (e) => {
-      if (!this.pointerDownPos || !this.onObjectClick || !this.webglReady) return;
+      if (!this.pointerDownPos || !this.webglReady) return;
       const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
       this.pointerDownPos = null;
       if (dist > 6) return;
 
-      const rect = this.renderer.domElement.getBoundingClientRect();
-      const ndc = new THREE.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        -((e.clientY - rect.top) / rect.height) * 2 + 1
-      );
-      this.raycaster.setFromCamera(ndc, this.camera);
-
-      const targetRoot = this.sceneType === "glb" && this.glbGroup ? this.glbGroup : this.proceduralGroup;
-      if (!targetRoot) return;
-
-      const hits = this.raycaster.intersectObjects(targetRoot.children, true);
-      for (const hit of hits) {
-        const objName =
-          this.sceneType === "glb"
-            ? hit.object.name || hit.object.parent?.name
-            : hit.object.userData?.stationObjectName;
-        if (objName) {
-          this.onObjectClick(objName);
-          break;
-        }
+      const objName = this.#pickObjectAtClientPos(e.clientX, e.clientY);
+      if (objName && this.onObjectClick) {
+        this.onObjectClick(objName);
+      } else if (!objName && this.onBackgroundClick) {
+        this.onBackgroundClick();
       }
     };
 
     this.renderer.domElement.addEventListener("pointerdown", this._onPointerDown);
+    this.renderer.domElement.addEventListener("pointermove", this._onPointerMove);
     this.renderer.domElement.addEventListener("pointerup", this._onPointerUp);
 
     this.resizeObserver = new ResizeObserver(() => {
@@ -655,27 +705,42 @@ export class StationScene3D {
     };
   }
 
+  focusObject(objectName) {
+    if (!this.webglReady || !objectName) return;
+    if (objectName === "ESP32_Board") {
+      this.setPreset("board");
+      return;
+    }
+    const targetGrp = this.#getInteractiveGroups().find((g) => g.name === objectName);
+    if (!targetGrp) return;
+    const box = new THREE.Box3().setFromObject(targetGrp);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+
+    let offset = new THREE.Vector3(1.1, 0.8, 2.35);
+    if (objectName === "Station_PurifierFan") {
+      offset = new THREE.Vector3(2.35, 0.65, 1.25);
+    } else if (objectName === "Station_AlertLED" || objectName === "Station_Buzzer") {
+      offset = new THREE.Vector3(1.6, 1.35, 1.9);
+    } else if (objectName === "Station_LCD1602" || objectName === "Station_Button") {
+      offset = new THREE.Vector3(-0.15, 0.45, 2.35);
+    }
+    this.cameraAnim = {
+      fromPos: this.camera.position.clone(),
+      toPos: center.clone().add(offset),
+      fromTarget: this.controls.target.clone(),
+      toTarget: center,
+      progress: 0
+    };
+  }
+
   highlightObject(objectName) {
     this.selectedObjectName = objectName || null;
     if (this.sceneType === "glb") {
       this.#applyGlbBindings();
       return;
     }
-    const groups = [
-      this.dustGroup,
-      this.co2Group,
-      this.dhtGroup,
-      this.buttonGroup,
-      this.lcdGroup,
-      this.fanGroup,
-      this.ledGroup,
-      this.buzzerGroup
-    ];
-    for (const grp of groups) {
-      if (!grp) continue;
-      const isSelected = grp.name === this.selectedObjectName;
-      grp.scale.setScalar(isSelected ? 1.07 : 1.0);
-    }
+    this.#applyHighlightScales();
   }
 
   updateState(partial = {}) {
@@ -1078,6 +1143,7 @@ export class StationScene3D {
     }
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener("pointerdown", this._onPointerDown);
+      this.renderer.domElement.removeEventListener("pointermove", this._onPointerMove);
       this.renderer.domElement.removeEventListener("pointerup", this._onPointerUp);
     }
     if (this.controls) {

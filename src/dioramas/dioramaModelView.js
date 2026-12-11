@@ -32,6 +32,119 @@ const DEVICE_ICON_MAP = {
   WIND: "wind"
 };
 
+const EXPLORER_PARTS = {
+  Station_DustSensor: {
+    title: "Cảm biến bụi mịn PM2.5",
+    role: "Cảm biến",
+    icon: "wind",
+    port: "AI1",
+    summary:
+      "Phát hiện và đo nồng độ hạt bụi siêu mịn PM2.5 (µg/m³) lơ lửng trong không khí. Khi bụi vượt ngưỡng, cảm biến gửi tín hiệu để mạch điều khiển tự động bật quạt lọc.",
+    components: [
+      { name: "Khe hút không khí", description: "Nơi không khí đi vào để cảm biến kiểm tra lượng bụi." },
+      { name: "Đầu nối tín hiệu AI1", description: "Truyền kết quả đo về mạch điều khiển trung tâm." }
+    ]
+  },
+  Station_CO2Sensor: {
+    title: "Cảm biến khí CO₂",
+    role: "Cảm biến",
+    icon: "cloud",
+    port: "AI2",
+    summary:
+      "Theo dõi nồng độ khí cacbonic (ppm) trong lớp học hoặc không gian kín. Khi phòng đông người và bí khí, lượng CO₂ tăng giúp trạm biết lúc nào cần thông gió.",
+    components: [
+      { name: "Lưới thông khí", description: "Cho khí đi vào vùng đo đồng thời chắn bụi lớn." },
+      { name: "Đầu nối tín hiệu AI2", description: "Gửi chỉ số CO₂ về mạch điều khiển." }
+    ]
+  },
+  Station_DHT11: {
+    title: "Cảm biến Nhiệt độ – Độ ẩm",
+    role: "Cảm biến",
+    icon: "thermometer",
+    port: "AI3 / GPIO4",
+    summary:
+      "Đo nhiệt độ (°C) và độ ẩm tương đối (%) của không khí xung quanh trạm, giúp theo dõi thời tiết và hỗ trợ bật quạt khi trời quá nóng.",
+    components: [
+      { name: "Vỏ cảm biến có khe thoáng", description: "Giúp không khí tiếp xúc trực tiếp với đầu đo bên trong." },
+      { name: "Cổng AI3 / GPIO4", description: "Truyền đồng thời dữ liệu nhiệt độ và độ ẩm." }
+    ]
+  },
+  Station_LCD1602: {
+    title: "Màn hình LCD 1602",
+    role: "Hiển thị",
+    icon: "monitor",
+    port: "I2C 0x27",
+    summary:
+      "Hiển thị trực tiếp 2 dòng thông số đo được ngay tại trạm (bụi mịn PM2.5, khí CO₂, nhiệt độ, độ ẩm và lời chào của lớp học) để mọi người dễ quan sát.",
+    components: [
+      { name: "Màn hình 2 dòng × 16 ký tự", description: "Hiển thị trực quan lời chào và chỉ số môi trường." },
+      { name: "Cổng giao tiếp I2C (0x27)", description: "Nhận nội dung hiển thị từ mạch điều khiển chỉ với 2 dây tín hiệu." }
+    ]
+  },
+  ESP32_Board: {
+    title: "Mạch điều khiển trung tâm",
+    role: "Chip xử lý",
+    icon: "cpu",
+    port: "8DI · 8DO · 4AI",
+    summary:
+      "Đóng vai trò trung tâm xử lý của toàn bộ trạm: đọc dữ liệu từ các cảm biến, chạy chương trình Scratch/Python để so sánh ngưỡng ô nhiễm và phát lệnh điều khiển quạt, đèn, còi.",
+    components: [
+      { name: "Vi điều khiển ESP32", description: "Xử lý logic chương trình và truyền dữ liệu trực tiếp qua mạng." },
+      { name: "Hàng cổng vào/ra AI · DI · DO", description: "Kết nối gọn gàng với cảm biến và thiết bị chấp hành." }
+    ]
+  },
+  Station_PurifierFan: {
+    title: "Quạt thông gió & lọc khí",
+    role: "Thiết bị chấp hành",
+    icon: "wind",
+    port: "DO1",
+    summary:
+      "Tự động quay để hút bụi mịn, đẩy khí CO₂ ra ngoài và làm dịu nhiệt độ phòng khi các chỉ số môi trường vượt ngưỡng cảnh báo.",
+    components: [
+      { name: "Cánh quạt & khung bảo vệ", description: "Tạo luồng gió lưu thông qua khoang lọc khí." },
+      { name: "Ngõ điều khiển DO1", description: "Nhận lệnh BẬT/TẮT tự động từ mạch điều khiển." }
+    ]
+  },
+  Station_AlertLED: {
+    title: "Đèn cảnh báo AQI",
+    role: "Thiết bị chấp hành",
+    icon: "zap",
+    port: "DO2",
+    summary:
+      "Phát sáng ngay trên nóc trạm khi chất lượng không khí chuyển sang mức kém hoặc ô nhiễm, giúp học sinh nhận biết nguy cơ từ xa.",
+    components: [
+      { name: "Chụp đèn tín hiệu", description: "Tỏa sáng rõ ràng để cảnh báo trực quan." },
+      { name: "Ngõ điều khiển DO2", description: "Bật sáng đồng bộ cùng quạt khi không khí vượt ngưỡng." }
+    ]
+  },
+  Station_Buzzer: {
+    title: "Còi báo động",
+    role: "Thiết bị chấp hành",
+    icon: "bell",
+    port: "DO3",
+    summary:
+      "Phát âm thanh báo động khẩn cấp khi nồng độ bụi mịn PM2.5 hoặc khí CO₂ tăng lên mức nguy hại, nhắc nhở mọi người xử lý kịp thời.",
+    components: [
+      { name: "Loa phát âm báo", description: "Phát tín hiệu âm thanh cảnh báo rõ ràng." },
+      { name: "Ngõ điều khiển DO3", description: "Chỉ kích hoạt khi ô nhiễm vượt ngưỡng nguy hại." }
+    ]
+  },
+  Station_Button: {
+    title: "Nút nhấn đổi trang LCD",
+    role: "Điều khiển",
+    icon: "circle-dot",
+    port: "DI1",
+    summary:
+      "Cho phép người dùng bấm trực tiếp trên mặt trạm để chuyển đổi qua lại giữa trang xem bụi/CO₂ và trang xem nhiệt độ/độ ẩm trên màn hình LCD.",
+    components: [
+      { name: "Nút nhấn vật lý", description: "Tự đàn hồi sau khi bấm để gửi xung tín hiệu." },
+      { name: "Ngõ tín hiệu số DI1", description: "Báo cho mạch điều khiển biết người dùng vừa bấm nút." }
+    ]
+  }
+};
+
+const TOTAL_EXPLORER_PARTS = Object.keys(EXPLORER_PARTS).length;
+
 function renderDeviceIcon(deviceType, size = 16) {
   return icon(DEVICE_ICON_MAP[deviceType] || "plug", { size });
 }
@@ -44,6 +157,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   let glbMeta = { objectNames: [], clipNames: [] };
   let selectedObjectName = "";
   let activeTopic = null;
+  const discoveredParts = new Set();
   let lcdPage = 0;
   let stationMode = "autonomous";
 
@@ -104,56 +218,52 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   }
 
   function renderShell() {
+    if (mode === "view") {
+      container.innerHTML = `
+        <div class="explorer-shell" data-testid="station-explorer-view">
+          <div class="explorer-stage" id="diorama-3d-stage">
+            <div class="explorer-hud-top">
+              <div class="explorer-hud-badge" id="explorer-progress" data-testid="explorer-progress">
+                ${icon("compass", { size: 15 })}
+                <span>Đã khám phá <strong>0/${TOTAL_EXPLORER_PARTS}</strong> bộ phận</span>
+              </div>
+              <div class="explorer-hint-pill" id="explorer-hint-pill">
+                Xoay mô hình và bấm vào cảm biến, chip hoặc màn hình để xem công dụng
+              </div>
+            </div>
+
+            <div class="explorer-hover-tip" id="explorer-hover-tip" hidden></div>
+            <aside class="explorer-inspect-card" id="topic-drawer" data-testid="explorer-inspect-card" hidden></aside>
+
+            <a
+              class="btn btn-primary explorer-next-btn"
+              href="/simulation"
+              data-link
+              data-testid="goto-simulation-btn"
+            >
+              <span>Thực hành &amp; Lập trình</span>
+              ${icon("arrow-right", { size: 16 })}
+            </a>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
     container.innerHTML = `
       <div class="page-container">
         <div class="page-header">
           <div>
-            <h1 class="page-title" id="dio-title">
-              ${mode === "view" ? "Trạm Quan Trắc 3D Trực tiếp" : "Cấu hình Mô hình 3D (.GLB) &amp; Liên kết"}
-            </h1>
+            <h1 class="page-title" id="dio-title">Cấu hình Mô hình 3D (.GLB) &amp; Liên kết</h1>
             <p class="page-subtitle">
-              ${
-                mode === "view"
-                  ? "Quan sát trạm 3D trực tiếp, thử mức độ ô nhiễm và nhấn vào thiết bị trên mô hình để xem bài học."
-                  : "Tải tệp .GLB tùy chỉnh và liên kết từng bộ phận 3D với thiết bị hoặc bài học STEM."
-              }
+              Tải tệp .GLB tùy chỉnh và liên kết từng bộ phận 3D với thiết bị hoặc bài học STEM.
             </p>
           </div>
           <div class="row-wrap">
-            ${
-              mode === "view"
-                ? `<div class="seg-group" id="live-mode-group" role="group" aria-label="Chế độ hoạt động">
-                    <button type="button" class="seg-btn ${stationMode === "autonomous" ? "active" : ""}" data-action="set-station-mode" data-mode="autonomous" style="min-height:40px;display:inline-flex;align-items:center;gap:0.4rem">
-                      ${icon("cpu", { size: 15 })}
-                      <span>Tự động theo AQI</span>
-                    </button>
-                    <button type="button" class="seg-btn ${stationMode === "manual" ? "active" : ""}" data-action="set-station-mode" data-mode="manual" style="min-height:40px;display:inline-flex;align-items:center;gap:0.4rem">
-                      ${icon("sliders", { size: 15 })}
-                      <span>Tự bật / tắt</span>
-                    </button>
-                  </div>
-                  <details class="action-menu">
-                    <summary class="btn btn-sm" style="min-height:40px">
-                      ${icon("settings", { size: 15 })}
-                      <span>Cài đặt</span>
-                      ${icon("chevron-down", { size: 14 })}
-                    </summary>
-                    <div class="action-menu-panel">
-                      <a class="action-menu-item" href="/dioramas/${encodeURIComponent(dioramaId)}" data-link style="min-height:40px">
-                        ${icon("monitor", { size: 15 })}
-                        <span>Đổi lời chào LCD &amp; Chi tiết</span>
-                      </a>
-                      <a class="action-menu-item" href="/dioramas/${encodeURIComponent(dioramaId)}/model" data-link style="min-height:40px">
-                        ${icon("layers", { size: 15 })}
-                        <span>Đổi mô hình 3D (.GLB)</span>
-                      </a>
-                    </div>
-                  </details>`
-                : `<a class="btn btn-primary" href="/dioramas/${encodeURIComponent(dioramaId)}/view" data-link style="min-height:40px">
-                    ${icon("arrow-left", { size: 16 })}
-                    <span>Quay lại Trạm 3D</span>
-                  </a>`
-            }
+            <a class="btn btn-primary" href="/dioramas/${encodeURIComponent(dioramaId)}/view" data-link style="min-height:40px">
+              ${icon("arrow-left", { size: 16 })}
+              <span>Quay lại Trạm 3D</span>
+            </a>
           </div>
         </div>
 
@@ -190,112 +300,17 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
                   </div>
                   <div style="font-size:0.88rem;color:var(--text-muted);line-height:1.45">
                     <div style="color:var(--text)"><strong>Màn hình LCD hiển thị tại trạm</strong></div>
-                    <div>Nhấn trực tiếp vào các bộ phận trên mô hình 3D để mở kiến thức STEM.</div>
+                    <div>Nhấn trực tiếp vào các bộ phận trên mô hình 3D để chọn Mesh cần liên kết.</div>
                   </div>
                 </div>
-                ${
-                  mode === "view"
-                    ? `<div class="row-wrap" style="gap:0.5rem">
-                        <div class="siren-audio-control">
-                          <button
-                            class="btn btn-sm"
-                            type="button"
-                            id="live-siren-toggle"
-                            data-action="toggle-siren"
-                            aria-pressed="${!sirenAudio.getState().muted}"
-                          >
-                            ${icon(sirenAudio.getState().muted ? "volume-x" : "volume-2", { size: 15 })}
-                            <span>${sirenAudio.getState().muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>
-                          </button>
-                          <input
-                            type="range"
-                            id="live-siren-volume"
-                            data-action="siren-volume"
-                            min="0"
-                            max="100"
-                            step="5"
-                            value="${sirenAudio.getState().volumePct}"
-                            aria-label="Âm lượng còi hú"
-                            title="Âm lượng còi hú"
-                            class="siren-volume-range"
-                          />
-                        </div>
-                        <button class="btn btn-sm" type="button" data-action="pulse-button" style="min-height:40px">
-                          ${icon("circle-dot", { size: 15 })}
-                          <span>Đổi trang màn hình</span>
-                        </button>
-                      </div>`
-                    : ""
-                }
               </div>
             </div>
 
-            ${
-              mode === "view"
-                ? `<div class="card">
-                    <div class="card-header">
-                      <h2 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
-                        ${icon("sliders", { size: 18 })}
-                        <span>Thử thay đổi môi trường không khí</span>
-                      </h2>
-                      <div class="row-wrap">
-                        <button class="btn btn-sm" type="button" data-preset="clean" style="min-height:40px">
-                          ${icon("wind", { size: 15 })}
-                          <span>Không khí sạch</span>
-                        </button>
-                        <button class="btn btn-sm" type="button" data-preset="warn" style="min-height:40px">
-                          ${icon("alert-triangle", { size: 15 })}
-                          <span>Bụi &amp; CO₂ tăng</span>
-                        </button>
-                        <button class="btn btn-sm btn-danger" type="button" data-preset="danger" style="min-height:40px">
-                          ${icon("alert-octagon", { size: 15 })}
-                          <span>Ô nhiễm nguy hại</span>
-                        </button>
-                      </div>
-                    </div>
-                    <div class="stimuli-grid">
-                      <div class="slider-card">
-                        <div class="slider-head">
-                          <label for="stim-range-pm25">Bụi mịn PM2.5</label>
-                          <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                            <span class="scrub-indicator" data-scrub-badge="pm25" hidden>đang giảm ↓</span>
-                            <span class="mono" id="val-pm25">38.5 µg/m³</span>
-                          </span>
-                        </div>
-                        <input id="stim-range-pm25" type="range" min="0" max="500" step="0.5" value="38.5" data-stim="pm25" aria-label="Bụi mịn PM2.5" />
-                      </div>
-                      <div class="slider-card">
-                        <div class="slider-head">
-                          <label for="stim-range-co2">Khí CO₂</label>
-                          <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                            <span class="scrub-indicator" data-scrub-badge="co2" hidden>đang giảm ↓</span>
-                            <span class="mono" id="val-co2">520 ppm</span>
-                          </span>
-                        </div>
-                        <input id="stim-range-co2" type="range" min="400" max="5000" step="10" value="520" data-stim="co2" aria-label="Khí CO₂" />
-                      </div>
-                      <div class="slider-card">
-                        <div class="slider-head">
-                          <label for="stim-range-temp">Nhiệt độ</label>
-                          <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                            <span class="scrub-indicator" data-scrub-badge="temp" hidden>đang giảm ↓</span>
-                            <span class="mono" id="val-temp">27.8 °C</span>
-                          </span>
-                        </div>
-                        <input id="stim-range-temp" type="range" min="0" max="50" step="0.5" value="27.8" data-stim="temp" aria-label="Nhiệt độ" />
-                      </div>
-                      <div class="slider-card">
-                        <div class="slider-head"><label for="stim-range-humidity">Độ ẩm</label><span class="mono" id="val-humidity">64 %RH</span></div>
-                        <input id="stim-range-humidity" type="range" min="20" max="100" step="1" value="64" data-stim="humidity" aria-label="Độ ẩm" />
-                      </div>
-                    </div>
-                  </div>`
-                : renderModelUploadBox()
-            }
+            ${renderModelUploadBox()}
           </div>
 
           <div style="display:flex;flex-direction:column;gap:0.9rem" id="right-sidebar">
-            ${mode === "view" ? `<div class="card" id="live-devices-card">Đang tải...</div><div id="topic-drawer"></div>` : `<div id="model-bindings-panel">Đang tải...</div>`}
+            <div id="model-bindings-panel">Đang tải...</div>
           </div>
         </div>
       </div>
@@ -542,73 +557,95 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     `;
   }
 
+  function updateExplorerProgress() {
+    const badge = document.getElementById("explorer-progress");
+    if (badge) {
+      const count = discoveredParts.size;
+      badge.classList.toggle("is-complete", count >= TOTAL_EXPLORER_PARTS);
+      badge.innerHTML = `
+        ${icon(count >= TOTAL_EXPLORER_PARTS ? "check" : "compass", { size: 15 })}
+        <span>${count >= TOTAL_EXPLORER_PARTS ? `Hoàn thành khám phá ${count}/${TOTAL_EXPLORER_PARTS} bộ phận!` : `Đã khám phá <strong>${count}/${TOTAL_EXPLORER_PARTS}</strong> bộ phận`}</span>
+      `;
+    }
+    const hint = document.getElementById("explorer-hint-pill");
+    if (hint && discoveredParts.size > 0) {
+      hint.hidden = true;
+    }
+  }
+
+  function resolvePartInfo(objectName) {
+    const fallback = EXPLORER_PARTS[objectName] || null;
+    let dbTopic = null;
+    if (viewData) {
+      const link = (viewData.objectTopics || []).find((ot) => ot.objectName === objectName);
+      if (link) {
+        dbTopic = (viewData.topics || []).find((t) => t.id === link.topicId) || null;
+      } else {
+        const objBind = (viewData.bindings || []).find((b) => b.objectName === objectName);
+        const dev = objBind ? viewData.devices.find((d) => d.id === objBind.deviceId) : null;
+        dbTopic = dev ? (viewData.topics || []).find((t) => t.deviceType === dev.deviceType) || null : null;
+      }
+    }
+    if (!fallback && !dbTopic) return null;
+    const components =
+      Array.isArray(dbTopic?.components) && dbTopic.components.length > 0
+        ? dbTopic.components
+        : fallback?.components || [];
+    return {
+      objectName,
+      title: dbTopic?.title || fallback?.title || objectName,
+      role: fallback?.role || "Thiết bị trạm",
+      iconName: fallback?.icon || "cpu",
+      port: fallback?.port || "",
+      summary: dbTopic?.summary || fallback?.summary || "",
+      components
+    };
+  }
+
   function renderTopicDrawer() {
     const el = document.getElementById("topic-drawer");
     if (!el) return;
     if (!activeTopic) {
-      el.innerHTML = `
-        <div class="card">
-          <h3 class="card-title" style="margin-bottom:0.4rem;display:inline-flex;align-items:center;gap:0.45rem">
-            ${icon("book", { size: 17 })}
-            <span>Kiến thức STEM 3D</span>
-          </h3>
-          <p style="font-size:0.88rem;color:var(--text-muted);margin:0;line-height:1.5">
-            Nhấn vào cảm biến bụi mịn, CO₂, cảm biến nhiệt độ - độ ẩm, màn hình LCD 1602 hoặc quạt trên mô hình 3D để xem giới thiệu thiết bị.
-          </p>
-        </div>`;
+      el.hidden = true;
+      el.innerHTML = "";
       return;
     }
 
+    el.hidden = false;
     el.innerHTML = `
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" style="display:inline-flex;align-items:center;gap:0.45rem">
-            ${icon("book", { size: 17 })}
-            <span>${escapeHtml(activeTopic.title)}</span>
-          </h3>
-          <button class="btn btn-sm" type="button" data-action="close-topic" aria-label="Đóng bài học STEM" style="min-height:40px;min-width:40px">
-            ${icon("x", { size: 16 })}
-          </button>
+      <div class="explorer-card-head">
+        <div class="explorer-card-title-row">
+          <span class="explorer-part-icon" aria-hidden="true">${icon(activeTopic.iconName || "cpu", { size: 18 })}</span>
+          <div style="min-width:0">
+            <div class="explorer-part-role">${escapeHtml(activeTopic.role || "Thiết bị")}</div>
+            <h2 class="explorer-part-title">${escapeHtml(activeTopic.title)}</h2>
+          </div>
         </div>
-        <p style="font-size:0.9rem;color:var(--text);margin:0 0 0.7rem;line-height:1.5">${escapeHtml(activeTopic.summary || "")}</p>
-        ${
-          activeTopic.structure
-            ? `<div style="font-size:0.86rem;line-height:1.5;margin-bottom:0.7rem;background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius-sm);padding:0.65rem 0.75rem">
-                <div style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:700;color:var(--text);margin-bottom:0.25rem">
-                  ${icon("layers", { size: 15 })}
-                  <span>Cấu tạo và kết nối</span>
-                </div>
-                <div style="white-space:pre-line;color:var(--text-muted)">${escapeHtml(String(activeTopic.structure).replace(/##\s*/g, ""))}</div>
-              </div>`
-            : ""
-        }
-        ${
-          activeTopic.principle
-            ? `<div class="alert alert-info" style="margin-bottom:0.7rem;font-size:0.86rem;line-height:1.5">
-                <div style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:700;margin-bottom:0.2rem">
-                  ${icon("info", { size: 15 })}
-                  <span>Hãy tưởng tượng!</span>
-                </div>
-                <div>${escapeHtml(activeTopic.principle)}</div>
-              </div>`
-            : ""
-        }
-        ${
-          (activeTopic.components || []).length > 0
-            ? `<div style="font-size:0.86rem;line-height:1.5">
-                <div style="display:inline-flex;align-items:center;gap:0.35rem;font-weight:700;color:var(--text)">
-                  ${icon("cpu", { size: 15 })}
-                  <span>Các bộ phận cần nhận biết</span>
-                </div>
-                <ul style="margin:0.35rem 0 0;padding-left:1.15rem">
-                  ${activeTopic.components
-                    .map((c) => `<li><strong>${escapeHtml(c.name)}:</strong> ${escapeHtml(c.description || "")}</li>`)
-                    .join("")}
-                </ul>
-              </div>`
-            : ""
-        }
+        <button class="explorer-close-btn" type="button" data-action="close-topic" aria-label="Đóng thẻ thông tin">
+          ${icon("x", { size: 16 })}
+        </button>
       </div>
+      <p class="explorer-part-summary">${escapeHtml(activeTopic.summary || "")}</p>
+      ${
+        (activeTopic.components || []).length > 0
+          ? `<div class="explorer-part-details">
+              <div class="explorer-details-label">Các bộ phận cần nhận biết</div>
+              <ul class="explorer-details-list">
+                ${activeTopic.components
+                  .map((c) => `<li><strong>${escapeHtml(c.name)}:</strong> ${escapeHtml(c.description || "")}</li>`)
+                  .join("")}
+              </ul>
+            </div>`
+          : ""
+      }
+      ${
+        activeTopic.port
+          ? `<div class="explorer-card-foot">
+              <span class="port-badge">${escapeHtml(activeTopic.port)}</span>
+              <span class="explorer-foot-hint">Bấm ra vùng trống để xem toàn trạm</span>
+            </div>`
+          : ""
+      }
     `;
   }
 
@@ -896,6 +933,9 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
       btn.setAttribute("aria-pressed", next.muted ? "false" : "true");
     } else if (action === "close-topic") {
       activeTopic = null;
+      selectedObjectName = "";
+      scene3d?.highlightObject(null);
+      scene3d?.setPreset("overview");
       renderTopicDrawer();
     } else if (action === "reset-model") {
       try {
@@ -1021,19 +1061,42 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     onObjectClick: (objectName) => {
       selectedObjectName = objectName;
       scene3d?.highlightObject(objectName);
-      if (mode === "view" && viewData) {
-        const link = (viewData.objectTopics || []).find((ot) => ot.objectName === objectName);
-        if (link) {
-          activeTopic = (viewData.topics || []).find((t) => t.id === link.topicId) || null;
-        } else {
-          const objBind = (viewData.bindings || []).find((b) => b.objectName === objectName);
-          const dev = objBind ? viewData.devices.find((d) => d.id === objBind.deviceId) : null;
-          activeTopic = dev ? (viewData.topics || []).find((t) => t.deviceType === dev.deviceType) || null : null;
+      if (mode === "view") {
+        const info = resolvePartInfo(objectName);
+        if (info) {
+          activeTopic = info;
+          if (EXPLORER_PARTS[objectName]) discoveredParts.add(objectName);
+          scene3d?.focusObject(objectName);
+          updateExplorerProgress();
+          renderTopicDrawer();
         }
-        renderTopicDrawer();
       } else if (mode === "model") {
         renderModelBindingsPanel();
       }
+    },
+    onBackgroundClick: () => {
+      if (mode === "view" && activeTopic) {
+        activeTopic = null;
+        selectedObjectName = "";
+        scene3d?.highlightObject(null);
+        scene3d?.setPreset("overview");
+        renderTopicDrawer();
+      }
+    },
+    onObjectHover: (objectName, pos) => {
+      if (mode !== "view") return;
+      const tip = document.getElementById("explorer-hover-tip");
+      if (!tip) return;
+      const part = objectName ? EXPLORER_PARTS[objectName] : null;
+      if (!part || !stage) {
+        tip.hidden = true;
+        return;
+      }
+      const rect = stage.getBoundingClientRect();
+      tip.textContent = part.title;
+      tip.style.left = `${Math.min(rect.width - 180, Math.max(12, pos.clientX - rect.left + 14))}px`;
+      tip.style.top = `${Math.max(12, pos.clientY - rect.top - 36)}px`;
+      tip.hidden = false;
     }
   });
 

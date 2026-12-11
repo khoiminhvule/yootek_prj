@@ -46,10 +46,10 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 ### 3D Digital Twin & Hardware Management (`/dioramas`)
 - [x] **Embedded-Ready YooLab Branding & Global Theme**: Features the shared **YooLab** navbar logo (`public/yoolab-logo.svg` — `#195658` teal in Light Mode, auto-inverted white in Dark Mode), a custom monitoring-station favicon (`public/favicon.svg`), Open Graph metadata (`index.html`), and a global **Light / Dark Theme** toggle (`src/theme.js`) across the entire web application.
 - [x] **Clean Student Station Hub (`/dioramas`)**: Streamlined landing dashboard with 3 quick-launch action cards and live SSE station telemetry overview.
-- [x] **High-Contrast Procedural & `.glb` 3D Stage (`/dioramas/:id/view`, `/model`)**: Real-time Three.js weather station resting on a high-contrast dark-slate workbench base so white housing, green ESP32 hardware, rotating purifier fan (with smooth acceleration/coast-down easing), rooftop AQI warning LED, expanding buzzer sound rings (with preloaded `/sounds/siren.wav` Web Audio controls), 16×2 I2C LCD canvas texture, and theme-calibrated radial PM2.5 / CO₂ particles remain vivid in both Light and Dark modes.
+- [x] **Minimalist 3D Station Explorer & 3-Step Learning Loop (`/dioramas/:id/view`, `/model`)**: Distraction-free Three.js weather station on a high-contrast dark-slate workbench base with interactive component inspection hotspots, smooth progress tracking, and a seamless 3-step learning loop (`Trạm 3D → Thực hành & Lập trình → Kiến thức STEM → Trạm 3D`), plus full `.glb` model support and vivid radial PM2.5 / CO₂ particles in both Light and Dark modes.
 - [x] **Live MQTT + SSE Synchronization**: Environmental stimuli and manual actuator toggles (`DO1` Fan, `DO2` LED, `DO3` Buzzer) flow through an embedded Aedes MQTT broker and stream to browsers in real time via Server-Sent Events (`/api/devices/events`).
 - [x] **Automated Blank-Kit Template Builder (`/diorama-templates`)**: Lists the standardized 8-device Scenario #11 hardware specification (zero pricing or supplier clutter) and provisions virtual blank stations with one click.
-- [x] **Focused STEM Knowledge Library (`/learning-topics`)**: 5 compact middle-school topic cards with aligned action buttons, independent non-stretching grid rows (`align-items: start`), and concise **Key Components** (`Các bộ phận cần nhận biết`) callouts.
+- [x] **THCS Natural Sciences Knowledge Hub & Quick Quiz (`/learning-topics`)**: 4 single-row middle-school KHTN science cards (*What is PM2.5?* with hair-size comparison, *CO₂ in Closed Classrooms*, *4-Color AQI Scale*, *Temp/Humidity & Smart Fan Hysteresis*) featuring uniform expanded card heights without stretching collapsed siblings, paired with 4 interactive prediction/multiple-choice quiz questions with instant Vietnamese explanations and score tracking.
 - [x] **Port & Pin Conflict Guard (`/gateways`, `/devices`)**: Enforces exclusive pin allocation (`AI1–AI4`, `DI1–DI8`, `DO1–DO8`) while allowing shared buses (`I2C`, `1-Wire`).
 
 ### Closed-Loop Blockly & Python Coding Studio (`/simulation`)
@@ -206,7 +206,9 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 │   ├── icons.js                # Reusable SVG icon registry (49 icons)
 │   ├── api/client.js           # Fetch wrappers & auto-reconnecting SSE client
 │   ├── audio/sirenAudio.js     # Web Audio + HTMLAudioElement buzzer loop with fade-out & volume
-│   ├── data/scenario11.js      # Hardware metadata, AQI formulas, LCD formatting & starter code
+│   ├── data/
+│   │   ├── scenario11.js       # Hardware metadata, AQI formulas, LCD formatting & starter code
+│   │   └── stemScienceContent.js # THCS KHTN science topics & 4-question interactive quick quiz
 │   ├── dioramas/               # Web 1 views (Station hub, 3D viewer, templates, topics, ports)
 │   ├── scene/station3d.js      # Three.js high-contrast weather station, particles & fan easing
 │   ├── sim/                    # Python-to-JS compiler, 16-float frame layout & Web Worker
@@ -233,7 +235,7 @@ Quality is verified continuously across four automated layers: **Vitest unit/int
 | **P3-API** | `phase3.api.test.js` | REST contract (`/templates`, `.glb` upload/delete cascade) | Zero pricing/CSV leaks; `.glb` cascading cleanup verified via Supertest | `PASS` |
 | **P45-MQTT** | `phase45.mqtt.test.js` | Embedded Aedes closed-loop spike & `drop_ack` timeout | `STEM-ENV-01` toggles `DO1/DO2/DO3`, recovers clean, enforces ACK timeouts | `PASS` |
 | **P6-SIM** | `phase6.sim.test.js` | Transpiler scoping, Vietnamese line errors, Console events & 10s Fan chatter | Exact `Dòng X` syntax/runtime errors, state-change events, hysteresis scrubbing | `PASS` |
-| **E2E-FULL** | `phase6.e2e.mjs` | Live Chromium Web 1 + Web 2 (`4 tabs`, Console jump-to-line, infinite-loop Stop, `/learning-topics` row alignment, restart) | Zero `pageerror`s, synced controls, `Nộp bài` `100/100`, DB runs survive restart | `PASS` |
+| **E2E-FULL** | `phase6.e2e.mjs` | Live Chromium Web 1 + Web 2 (3-step Learning Loop, 4-card uniform-height KHTN hub + Quiz, Console jump-to-line, infinite-loop Stop, restart) | Zero `pageerror`s, synced controls, `Nộp bài` `100/100`, DB runs survive restart | `PASS` |
 | **BENCH-H1..10** | `benchmark.realworld.mjs` | Hypotheses (`H1–H10`), 24h school trace & 30-student API/SSE/Chromium load | `24/24` trace matches, `0%` API errors, `15/15` SSE fan-out, `0 px` overflow | `PASS` |
 
 <details>

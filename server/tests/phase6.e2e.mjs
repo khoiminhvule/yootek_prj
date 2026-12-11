@@ -76,53 +76,34 @@ async function runE2E() {
     const sirenAssetRes = await fetch(`${baseUrl}/sounds/siren.wav`);
     assert.equal(sirenAssetRes.status, 200, "Preloaded /sounds/siren.wav asset must return 200");
 
-    // Open /dioramas/:id/view
+    // Open /dioramas/:id/view (Minimalist Game-Style 3D Explorer)
     await page.goto(`${baseUrl}/dioramas/${demoDioramaId}/view`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector('[data-testid="station-explorer-view"]');
     await page.waitForSelector("#diorama-3d-stage canvas");
-    await page.waitForSelector('[data-badge-slug="env-fan-purifier"]');
-    await page.waitForSelector("#live-siren-toggle");
-    await page.waitForSelector("#live-siren-volume");
-    const liveViewText = await page.textContent("body");
-    assert.ok(!liveViewText.includes("Bộ não ESP32"), "Legacy label Bộ não ESP32 must be humanized to Mạch điều khiển");
-    assert.ok(liveViewText.includes("Mạch điều khiển"), "Humanized camera label Mạch điều khiển must appear");
+    await page.waitForSelector('[data-testid="explorer-progress"]');
+    await page.waitForSelector('[data-testid="goto-simulation-btn"]');
+    assert.equal(await page.locator('[data-preset="danger"]').count(), 0, "Explorer view must hide environment stimulus buttons");
+    assert.equal(await page.locator('input[data-stim="pm25"]').count(), 0, "Explorer view must hide environment sliders");
+    assert.equal(await page.locator(".camera-bar").count(), 0, "Explorer view must hide camera bar clutter");
+    assert.equal(await page.locator("#live-devices-card").count(), 0, "Explorer view must hide device status sidebar");
 
-    // Inject hazardous pollution spike (185 / 1650) -> verify SSE updates AQI, FAN/LED/BUZZER ON, LCD
-    await page.click('[data-preset="danger"]');
-    await waitFor(async () => {
-      const aqiTxt = await page.locator("#live-aqi-pill").textContent();
-      const fanTxt = await page.locator('[data-badge-slug="env-fan-purifier"]').textContent();
-      const ledTxt = await page.locator('[data-badge-slug="env-led-aqi"]').textContent();
-      const buzTxt = await page.locator('[data-badge-slug="env-buzzer-alarm"]').textContent();
-      const lcdTxt = await page.locator("#live-lcd").textContent();
-      return (
-        aqiTxt?.includes("Nguy hại") &&
-        fanTxt?.includes("Đang bật") &&
-        ledTxt?.includes("Đang bật") &&
-        buzTxt?.includes("Đang bật") &&
-        /PM:1[5-9]\d/.test(lcdTxt || "")
-      );
-    }, 12000);
-
-    // Wait briefly for Virtual ESP32 fan scrubbing ticks -> controlled PM2.5 slider value must follow downward
-    await waitFor(async () => {
-      const sliderVal = Number(await page.locator('input[data-stim="pm25"]').inputValue());
-      return sliderVal < 175;
-    }, 8000);
-    console.log("[e2e] /dioramas/:id/view live MQTT + SSE + Fan scrubbing slider sync + Siren controls + LCD + 3D verified.");
-
-    // Reset to clean air before testing manual device toggle
-    await page.click('[data-preset="clean"]');
-    await waitFor(async () => {
-      const fanTxt = await page.locator('[data-badge-slug="env-fan-purifier"]').textContent();
-      return fanTxt?.includes("Đang tắt");
-    }, 12000);
+    // Verify Learning Loop: 3D Explorer -> Simulation -> Learning Topics -> 3D Explorer
+    await page.click('[data-testid="goto-simulation-btn"]');
+    await page.waitForSelector('[data-testid="goto-topics-btn"]');
+    assert.ok(page.url().includes("/simulation"), "Explorer CTA must navigate to /simulation");
+    await page.click('[data-testid="goto-topics-btn"]');
+    await page.waitForSelector('[data-testid="goto-explorer-btn"]');
+    assert.ok(page.url().includes("/learning-topics"), "Simulation loop CTA must navigate to /learning-topics");
+    await page.click('[data-testid="goto-explorer-btn"]');
+    await page.waitForSelector('[data-testid="station-explorer-view"]');
+    assert.ok(page.url().includes(`/dioramas/${demoDioramaId}/view`), "Topics loop CTA must navigate back to 3D Explorer");
+    console.log("[e2e] /dioramas/:id/view 3D Explorer & 3-step Learning Loop verified.");
 
     // Navigate to /devices/:id for Fan (DO1) and verify toggle state machine ("Bật" -> "Đang bật")
-    const fanLinkHref = await page
-      .locator('[data-device-row="env-fan-purifier"] a')
-      .getAttribute("href");
-    assert.ok(fanLinkHref, "Fan device link must exist");
-    await page.goto(`${baseUrl}${fanLinkHref}`, { waitUntil: "domcontentloaded" });
+    const dioDetailRes = await fetch(`${baseUrl}/api/dioramas/${demoDioramaId}/view`).then((r) => r.json());
+    const fanDev = (dioDetailRes.devices || []).find((d) => d.slug === "env-fan-purifier");
+    assert.ok(fanDev?.id, "Fan device must exist in demo diorama");
+    await page.goto(`${baseUrl}/devices/${fanDev.id}`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector('[data-testid="device-toggle-btn"]');
 
     await page.click('[data-testid="device-toggle-btn"]');
@@ -171,11 +152,11 @@ async function runE2E() {
       assert.ok(!tplText.includes(forbidden), `Sensitive/pricing text "${forbidden}" must not appear on /diorama-templates`);
     }
 
-    // /learning-topics: must render 5 compact STEM cards, aligned buttons, remove subtitle / Cấu tạo và kết nối / Hãy tưởng tượng!, keep Các bộ phận cần nhận biết, and avoid stretching sibling cards
+    // /learning-topics (Hướng 2 — Khoa học KHTN & Thực tế): 4 KHTN cards, 4 real-world scenarios with /simulation preload, and 4 interactive quiz questions
     await page.goto(`${baseUrl}/learning-topics`, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".grid-cards .card");
     const topicsCount = await page.locator(".grid-cards .card").count();
-    assert.equal(topicsCount, 5, "All 5 STEM learning topics must render");
+    assert.equal(topicsCount, 4, "All 4 KHTN science cards must render");
     const btn1Box = await page.locator('[data-action="toggle-topic"]').nth(0).boundingBox();
     const btn2Box = await page.locator('[data-action="toggle-topic"]').nth(1).boundingBox();
     assert.ok(
@@ -185,11 +166,11 @@ async function runE2E() {
     await page.locator('[data-action="toggle-topic"]').first().click();
     await page.waitForSelector(".topic-subgrid");
     const topicsBody = await page.textContent("body");
-    assert.ok(!topicsBody.includes("Tìm hiểu công dụng của từng cảm biến"), "Topic subtitle must be removed");
-    assert.ok(!topicsBody.includes("Cấu tạo và kết nối"), "Cấu tạo và kết nối section must be removed");
-    assert.ok(!topicsBody.includes("Hãy tưởng tượng!"), "Hãy tưởng tượng! section must be removed");
-    assert.ok(topicsBody.includes("Các bộ phận cần nhận biết"), "Các bộ phận cần nhận biết section must remain visible");
-    assert.ok(!topicsBody.includes("Nguyên lý hoạt động"), "Technical Nguyên lý hoạt động label must be removed");
+    assert.ok(topicsBody.includes("Bụi mịn PM2.5 là gì?"), "PM2.5 KHTN topic must appear");
+    assert.ok(topicsBody.includes("Sợi tóc người"), "PM2.5 size comparison must appear when expanded");
+    assert.ok(topicsBody.includes("Khí CO₂ trong phòng kín"), "CO2 KHTN topic must appear");
+    assert.ok(topicsBody.includes("Thang đo chất lượng không khí AQI"), "AQI KHTN topic must appear");
+    assert.ok(!topicsBody.includes("Mạch điều khiển trung tâm"), "Duplicate hardware card must be removed from /learning-topics");
     assert.ok(!topicsBody.includes("PCF8574") && !topicsBody.includes("40 bit"), "Advanced circuit jargon must be removed");
     const firstBox = await page.locator(".topic-card").nth(0).boundingBox();
     const secondBox = await page.locator(".topic-card").nth(1).boundingBox();
@@ -197,7 +178,38 @@ async function runE2E() {
       firstBox && secondBox && firstBox.height > secondBox.height + 40,
       `Collapsed sibling topic card must not stretch to expanded card height (expanded=${firstBox?.height}, collapsed=${secondBox?.height})`
     );
-    console.log("[e2e] /gateways, /diorama-templates, /learning-topics verified.");
+    // Expand remaining 3 KHTN cards and confirm all 4 expanded cards share uniform height
+    await page.locator('[data-action="toggle-topic"]').nth(1).click();
+    await page.locator('[data-action="toggle-topic"]').nth(2).click();
+    await page.locator('[data-action="toggle-topic"]').nth(3).click();
+    const expandedHeights = [];
+    for (let i = 0; i < 4; i++) {
+      const box = await page.locator(".topic-card").nth(i).boundingBox();
+      expandedHeights.push(box?.height ?? 0);
+    }
+    const maxExpH = Math.max(...expandedHeights);
+    const minExpH = Math.min(...expandedHeights);
+    assert.ok(
+      maxExpH - minExpH <= 2,
+      `All 4 expanded KHTN cards must have uniform height (heights=${expandedHeights.join(", ")})`
+    );
+
+    // Interactive Quick Quiz check (4 questions -> immediate feedback & score badge)
+    assert.equal(await page.locator(".quiz-card").count(), 4, "All 4 quick quiz questions must render");
+    await page.click('[data-action="answer-quiz"][data-quiz-id="q1-pm25"][data-option-index="1"]');
+    await page.waitForSelector('[data-testid="quiz-feedback-q1-pm25"]');
+    const q1Feedback = await page.locator('[data-testid="quiz-feedback-q1-pm25"]').textContent();
+    assert.ok(q1Feedback?.includes("Chính xác"), `Correct answer must show positive explanation (got ${q1Feedback})`);
+    const scoreTxt = await page.locator('[data-testid="quiz-score-badge"]').textContent();
+    assert.ok(scoreTxt?.includes("1/4"), `Quiz score badge must update to 1/4 (got ${scoreTxt})`);
+    await page.click('[data-testid="reset-quiz-btn"]');
+    const scoreResetTxt = await page.locator('[data-testid="quiz-score-badge"]').textContent();
+    assert.ok(scoreResetTxt?.includes("0/4"), `Resetting quiz must restore 0/4 (got ${scoreResetTxt})`);
+
+    // Real-World Scenarios section must be removed
+    assert.equal(await page.locator('[data-testid="real-world-scenarios"]').count(), 0, "Real-world scenarios section must be removed");
+    assert.equal(await page.locator('[data-testid="try-scenario-btn"]').count(), 0, "Try-scenario buttons must be removed");
+    console.log("[e2e] /gateways, /diorama-templates, /learning-topics (KHTN + Quiz) verified.");
 
     // ---- Check 6.3: Web 2 (/simulation) ----
     console.log("[e2e] Checking Web 2 /simulation...");
