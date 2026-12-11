@@ -801,159 +801,181 @@ export function renderSimulationStudio(container) {
             </div>
           </div>
 
-          <div class="studio-toolbar">
-            <div class="row-wrap" id="studio-playback" style="gap:0.45rem">
-              <button
-                class="btn ${running ? "btn-danger-solid" : "btn-success"}"
-                type="button"
-                data-action="toggle-run"
-                data-testid="run-sim-btn"
-                data-running="${running ? "true" : "false"}"
-              >
-                ${running ? `${icon("square", { size: 16 })} <span>Dừng</span>` : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`}
-              </button>
-              <button
-                class="btn"
-                type="button"
-                data-action="toggle-pause"
-                data-testid="pause-sim-btn"
-                style="${running && execMode === "worker" && Number(speed) > 0 ? "" : "display:none"}"
-              >
-                ${paused ? `${icon("play", { size: 15 })} <span>Tiếp tục</span>` : `<span>Tạm dừng</span>`}
-              </button>
-              <select class="select" style="width:auto;min-height:40px;padding:0.35rem 0.6rem;font-size:0.88rem" id="studio-speed" title="Tốc độ mô phỏng" aria-label="Tốc độ mô phỏng">
-                <option value="0.5">0.5×</option>
-                <option value="1" selected>1×</option>
-                <option value="2">2×</option>
-                <option value="5">5×</option>
-                <option value="0">Tức thì</option>
-              </select>
+          <div class="studio-control-deck" data-testid="studio-control-deck">
+            <div class="studio-deck-toolbar">
+              <div class="studio-deck-toolbar-main">
+                <div class="row-wrap" id="studio-playback" style="gap:0.45rem">
+                  <button
+                    class="btn ${running ? "btn-danger-solid" : "btn-success"}"
+                    type="button"
+                    data-action="toggle-run"
+                    data-testid="run-sim-btn"
+                    data-running="${running ? "true" : "false"}"
+                  >
+                    ${running ? `${icon("square", { size: 16 })} <span>Dừng</span>` : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`}
+                  </button>
+                  <button
+                    class="btn"
+                    type="button"
+                    data-action="toggle-pause"
+                    data-testid="pause-sim-btn"
+                    style="${running && execMode === "worker" && Number(speed) > 0 ? "" : "display:none"}"
+                  >
+                    ${paused ? `${icon("play", { size: 15 })} <span>Tiếp tục</span>` : `<span>Tạm dừng</span>`}
+                  </button>
+                  <select class="select" style="width:auto;min-height:40px;padding:0.35rem 0.6rem;font-size:0.88rem" id="studio-speed" title="Tốc độ mô phỏng" aria-label="Tốc độ mô phỏng">
+                    <option value="0.5">0.5×</option>
+                    <option value="1" selected>1×</option>
+                    <option value="2">2×</option>
+                    <option value="5">5×</option>
+                    <option value="0">Tức thì</option>
+                  </select>
+                </div>
+                <div class="row-wrap" style="gap:0.45rem">
+                  <button class="btn" type="button" data-action="pulse-di1">
+                    ${icon("circle-dot", { size: 16 })} <span>Đổi trang LCD</span>
+                  </button>
+                  <div class="siren-audio-control">
+                    <button
+                      class="btn btn-sm"
+                      type="button"
+                      data-action="toggle-audio"
+                      id="btn-audio-toggle"
+                      aria-label="${audioSt.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động"}"
+                      aria-pressed="${!audioSt.muted}"
+                    >
+                      ${icon(audioSt.muted ? "volume-x" : "volume-2", { size: 16 })} <span>${audioSt.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>
+                    </button>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value="${audioSt.volumePct}"
+                      id="studio-audio-volume"
+                      data-testid="siren-volume-slider"
+                      aria-label="Âm lượng còi báo động"
+                      title="Âm lượng còi báo động"
+                      class="siren-volume-range"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div class="row-wrap studio-deck-scrubber" id="studio-scrubber-wrap" style="display:none">
+                <span class="studio-scrubber-title">Tiến trình mô phỏng:</span>
+                <input type="range" id="studio-scrubber" min="0" max="0" value="0" style="flex:1" disabled aria-label="Thanh tua lại mô phỏng" />
+                <span class="mono" id="studio-scrubber-label" style="font-size:0.8rem">0 / 0</span>
+              </div>
             </div>
-            <div class="row-wrap" style="gap:0.45rem">
-              <button class="btn" type="button" data-action="pulse-di1">
-                ${icon("circle-dot", { size: 16 })} <span>Đổi trang LCD</span>
-              </button>
-              <div class="siren-audio-control">
+
+            <div class="studio-deck-telemetry">
+              <div class="studio-telemetry-row">
+                <div class="studio-lcd-slot">
+                  <div class="lcd-widget" id="studio-lcd">
+                    <div class="lcd-line">Tram Quan Trac  </div>
+                    <div class="lcd-line">PM:38 CO2:520   </div>
+                  </div>
+                </div>
+                <div class="studio-hud-metrics" id="studio-hud">
+                  <div class="studio-hud-cell">
+                    <div class="hud-label">Bụi mịn</div>
+                    <div class="hud-val" id="hud-pm25">38.5 µg/m³</div>
+                  </div>
+                  <div class="studio-hud-cell">
+                    <div class="hud-label">Khí CO₂</div>
+                    <div class="hud-val" id="hud-co2">520 ppm</div>
+                  </div>
+                  <div class="studio-hud-cell">
+                    <div class="hud-label">Nhiệt / Ẩm</div>
+                    <div class="hud-val" id="hud-th">27.8°C · 64%</div>
+                  </div>
+                </div>
+              </div>
+              <div class="studio-status-strip">
+                <div class="studio-status-group" title="Quạt / Đèn / Còi">
+                  <span class="hud-label studio-status-label">Thiết bị</span>
+                  <div class="hud-val hud-do-chips" id="hud-do" data-do-state="0 / 0 / 0" title="Quạt / Đèn / Còi">
+                    <span class="hud-chip is-off">Quạt TẮT</span>
+                    <span class="hud-chip is-off">Đèn TẮT</span>
+                    <span class="hud-chip is-off">Còi TẮT</span>
+                  </div>
+                </div>
+                <div class="studio-time-readout">
+                  <span class="hud-label">Thời gian</span>
+                  <span class="hud-val" id="hud-t">0.0 s</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="studio-deck-env">
+              <div class="studio-env-head">
+                <h3 class="card-title studio-env-title">
+                  ${icon("wind", { size: 16 })}
+                  <span>Thử thay đổi môi trường</span>
+                </h3>
                 <button
                   class="btn btn-sm"
                   type="button"
-                  data-action="toggle-audio"
-                  id="btn-audio-toggle"
-                  aria-label="${audioSt.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động"}"
-                  aria-pressed="${!audioSt.muted}"
+                  data-action="reset-env"
+                  data-testid="reset-env-btn"
+                  title="Đưa các thông số môi trường về mặc định an toàn"
                 >
-                  ${icon(audioSt.muted ? "volume-x" : "volume-2", { size: 16 })} <span>${audioSt.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>
+                  ${icon("refresh", { size: 14 })} <span>Đặt lại</span>
                 </button>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="5"
-                  value="${audioSt.volumePct}"
-                  id="studio-audio-volume"
-                  data-testid="siren-volume-slider"
-                  aria-label="Âm lượng còi báo động"
-                  title="Âm lượng còi báo động"
-                  class="siren-volume-range"
-                />
               </div>
-            </div>
-            <div class="row-wrap" id="studio-scrubber-wrap" style="display:none;width:100%;margin-top:0.2rem">
-              <span style="font-size:0.82rem;color:var(--text-muted);font-weight:600">Tiến trình mô phỏng:</span>
-              <input type="range" id="studio-scrubber" min="0" max="0" value="0" style="flex:1" disabled aria-label="Thanh tua lại mô phỏng" />
-              <span class="mono" id="studio-scrubber-label" style="font-size:0.82rem">0 / 0</span>
-            </div>
-          </div>
-
-          <div class="studio-lcd-hud">
-            <div class="lcd-widget" id="studio-lcd">
-              <div class="lcd-line">Tram Quan Trac  </div>
-              <div class="lcd-line">PM:38 CO2:520   </div>
-            </div>
-            <div class="hud-strip" id="studio-hud">
-              <div class="hud-metric"><div class="hud-label">Bụi mịn</div><div class="hud-val" id="hud-pm25">38.5 µg/m³</div></div>
-              <div class="hud-metric"><div class="hud-label">Khí CO₂</div><div class="hud-val" id="hud-co2">520 ppm</div></div>
-              <div class="hud-metric"><div class="hud-label">Nhiệt / Ẩm</div><div class="hud-val" id="hud-th">27.8°C · 64%</div></div>
-              <div class="hud-metric" title="Quạt / Đèn / Còi">
-                <div class="hud-label">Quạt / Đèn / Còi</div>
-                <div class="hud-val hud-do-chips" id="hud-do" data-do-state="0 / 0 / 0" title="Quạt / Đèn / Còi">
-                  <span class="hud-chip is-off">Quạt TẮT</span>
-                  <span class="hud-chip is-off">Đèn TẮT</span>
-                  <span class="hud-chip is-off">Còi TẮT</span>
-                </div>
+              <div class="env-presets row-wrap" role="group" aria-label="Chọn nhanh tình huống môi trường">
+                ${Object.entries(SIM_PRESETS)
+                  .map(
+                    ([key, p]) => `
+                  <button
+                    class="btn btn-sm${activePreset === key ? " btn-primary" : ""}"
+                    type="button"
+                    data-sim-preset="${key}"
+                    aria-pressed="${activePreset === key ? "true" : "false"}"
+                  >
+                    ${icon(p.icon, { size: 14 })} <span>${escapeHtml(p.label)}</span>
+                  </button>`
+                  )
+                  .join("")}
               </div>
-              <div class="hud-metric"><div class="hud-label">Thời gian</div><div class="hud-val" id="hud-t">0.0 s</div></div>
-            </div>
-          </div>
-
-          <div class="card" style="padding:0.85rem 1rem">
-            <div class="card-header" style="margin-bottom:0.5rem;gap:0.45rem;flex-wrap:wrap">
-              <h3 class="card-title" style="font-size:0.96rem;display:inline-flex;align-items:center;gap:0.4rem">
-                ${icon("wind", { size: 17 })}
-                <span>Thử thay đổi môi trường</span>
-              </h3>
-            </div>
-            <div class="env-presets row-wrap" style="margin-bottom:0.6rem;gap:0.4rem" role="group" aria-label="Chọn nhanh tình huống môi trường">
-              ${Object.entries(SIM_PRESETS)
-                .map(
-                  ([key, p]) => `
-                <button
-                  class="btn btn-sm${activePreset === key ? " btn-primary" : ""}"
-                  type="button"
-                  data-sim-preset="${key}"
-                  aria-pressed="${activePreset === key ? "true" : "false"}"
-                >
-                  ${icon(p.icon, { size: 14 })} <span>${escapeHtml(p.label)}</span>
-                </button>`
-                )
-                .join("")}
-              <button
-                class="btn btn-sm"
-                type="button"
-                data-action="reset-env"
-                data-testid="reset-env-btn"
-                title="Đưa các thông số môi trường về mặc định an toàn"
-              >
-                ${icon("refresh", { size: 14 })} <span>Đặt lại</span>
-              </button>
-            </div>
-            <div class="stimuli-grid">
-              <div class="slider-card">
-                <div class="slider-head">
-                  <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("wind", { size: 14 })} PM2.5 (µg/m³)</span>
-                  <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                    <span class="scrub-indicator" data-sim-scrub="pm25" hidden>↓ đang giảm</span>
-                    <input class="input mono" type="number" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim-num="pm25" data-testid="stim-num-pm25" aria-label="PM2.5" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                  </span>
+              <div class="stimuli-grid studio-deck-sliders">
+                <div class="slider-card">
+                  <div class="slider-head">
+                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("wind", { size: 14 })} PM2.5 (µg/m³)</span>
+                    <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                      <span class="scrub-indicator" data-sim-scrub="pm25" hidden>↓ đang giảm</span>
+                      <input class="input mono" type="number" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim-num="pm25" data-testid="stim-num-pm25" aria-label="PM2.5" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                    </span>
+                  </div>
+                  <input type="range" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim="pm25" aria-label="Thanh trượt PM2.5" />
                 </div>
-                <input type="range" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim="pm25" aria-label="Thanh trượt PM2.5" />
-              </div>
-              <div class="slider-card">
-                <div class="slider-head">
-                  <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("cloud", { size: 14 })} CO₂ (ppm)</span>
-                  <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                    <span class="scrub-indicator" data-sim-scrub="co2" hidden>↓ đang giảm</span>
-                    <input class="input mono" type="number" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim-num="co2" data-testid="stim-num-co2" aria-label="CO2" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                  </span>
+                <div class="slider-card">
+                  <div class="slider-head">
+                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("cloud", { size: 14 })} CO₂ (ppm)</span>
+                    <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                      <span class="scrub-indicator" data-sim-scrub="co2" hidden>↓ đang giảm</span>
+                      <input class="input mono" type="number" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim-num="co2" data-testid="stim-num-co2" aria-label="CO2" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                    </span>
+                  </div>
+                  <input type="range" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim="co2" aria-label="Thanh trượt CO2" />
                 </div>
-                <input type="range" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim="co2" aria-label="Thanh trượt CO2" />
-              </div>
-              <div class="slider-card">
-                <div class="slider-head">
-                  <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("thermometer", { size: 14 })} Nhiệt độ (°C)</span>
-                  <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                    <span class="scrub-indicator" data-sim-scrub="temp" hidden>↓ đang giảm</span>
-                    <input class="input mono" type="number" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim-num="temp" data-testid="stim-num-temp" aria-label="Nhiệt độ" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                  </span>
+                <div class="slider-card">
+                  <div class="slider-head">
+                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("thermometer", { size: 14 })} Nhiệt độ (°C)</span>
+                    <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
+                      <span class="scrub-indicator" data-sim-scrub="temp" hidden>↓ đang giảm</span>
+                      <input class="input mono" type="number" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim-num="temp" data-testid="stim-num-temp" aria-label="Nhiệt độ" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                    </span>
+                  </div>
+                  <input type="range" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim="temp" aria-label="Thanh trượt Nhiệt độ" />
                 </div>
-                <input type="range" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim="temp" aria-label="Thanh trượt Nhiệt độ" />
-              </div>
-              <div class="slider-card">
-                <div class="slider-head">
-                  <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("droplets", { size: 14 })} Độ ẩm (%)</span>
-                  <input class="input mono" type="number" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim-num="humidity" data-testid="stim-num-humidity" aria-label="Độ ẩm" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                <div class="slider-card">
+                  <div class="slider-head">
+                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("droplets", { size: 14 })} Độ ẩm (%)</span>
+                    <input class="input mono" type="number" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim-num="humidity" data-testid="stim-num-humidity" aria-label="Độ ẩm" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
+                  </div>
+                  <input type="range" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim="humidity" aria-label="Thanh trượt Độ ẩm" />
                 </div>
-                <input type="range" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim="humidity" aria-label="Thanh trượt Độ ẩm" />
               </div>
             </div>
           </div>

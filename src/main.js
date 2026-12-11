@@ -67,8 +67,10 @@ function renderShell(web, pathname) {
     <div class="app-shell">
       <header class="topbar">
         <div class="topbar-left">
-          <a class="brand" href="/dioramas" data-link aria-label="Trang chủ Trạm Quan Trắc STEM">
-            <span class="brand-title">${icon("leaf", { size: 20 })} <span>Trạm Quan Trắc STEM</span></span>
+          <a class="brand" href="/dioramas" data-link aria-label="Trang chủ YooLab — Trạm Quan Trắc STEM">
+            <img class="brand-logo" src="/yoolab-logo.svg" alt="YooLab" width="111" height="24" />
+            <span class="brand-sep" aria-hidden="true"></span>
+            <span class="brand-title"><span>Trạm Quan Trắc STEM</span></span>
             <span class="brand-badge">THCS · KHTN 6–9</span>
           </a>
           <nav class="web-switcher" aria-label="Điều hướng chính">
