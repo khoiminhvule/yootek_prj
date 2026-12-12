@@ -231,7 +231,8 @@ export function renderLearningTopicsView(container) {
   dioramasApi
     .list()
     .then((dioRes) => {
-      const firstDio = (dioRes?.data || [])[0];
+      const list = dioRes?.data || [];
+      const firstDio = list.find((d) => d.slug === "tram-quan-trac-thcs-demo") || list[0];
       if (firstDio?.id) {
         explorerHref = `/dioramas/${encodeURIComponent(firstDio.id)}/view`;
         const btn = container.querySelector('[data-testid="goto-explorer-btn"]');

@@ -852,6 +852,19 @@ export function extractFromWorkspace(workspace, prevThresholds = {}, prevBlocks 
   const hints = [];
 
   if (!root) {
+    const allBlocks = workspace.getAllBlocks(false);
+    if (allBlocks.length === 0) {
+      hints.push({
+        blockIds: [],
+        msg: 'Khung lập trình đang trống — em hãy kéo khối "khi bấm ▶ chạy" từ mục Sự kiện để tự sáng tạo, hoặc bấm nút "Code mẫu" ở trên.'
+      });
+      return {
+        thresholds,
+        blocks: blocksCfg,
+        errors: [],
+        hints
+      };
+    }
     return {
       thresholds,
       blocks: blocksCfg,
@@ -1315,9 +1328,9 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
 
   function loadInitialState() {
     const initialJson =
-      state.blocklyState && Array.isArray(state.blocklyState?.blocks?.blocks)
+      state.blocklyState && typeof state.blocklyState === "object"
         ? state.blocklyState
-        : buildStarterWorkspaceState(state.thresholds || {}, state.blocks || {});
+        : { blocks: { languageVersion: 0, blocks: [] } };
     Blockly.Events.disable();
     try {
       Blockly.serialization.workspaces.load(initialJson, workspace);
@@ -1502,6 +1515,16 @@ export function mountBlocklyEditor(container, { state, onChange, onSendGreeting 
       }
       syncWorkspaceState();
       requestAnimationFrame(() => fitWorkspace());
+    },
+    clearWorkspace() {
+      if (disposed) return;
+      Blockly.Events.disable();
+      try {
+        workspace.clear();
+      } finally {
+        Blockly.Events.enable();
+      }
+      syncWorkspaceState();
     },
     getExecutablePython,
     getCleanPython,

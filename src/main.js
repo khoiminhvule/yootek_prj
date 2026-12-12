@@ -64,7 +64,7 @@ function renderShell(web, pathname) {
   const isDioramaTab = !isSim && !isTopics && !isAdminRoute;
 
   appRoot.innerHTML = `
-    <div class="app-shell">
+    <div class="app-shell ${isSim ? "is-sim-route" : ""}">
       <header class="topbar">
         <div class="topbar-left">
           <a class="brand" href="/dioramas" data-link aria-label="Trang chủ YooLab — Trạm Quan Trắc STEM">
@@ -73,6 +73,7 @@ function renderShell(web, pathname) {
             <span class="brand-title"><span>Trạm Quan Trắc STEM</span></span>
             <span class="brand-badge">THCS · KHTN 6–9</span>
           </a>
+          ${isSim ? '<div id="sim-topbar-transport" class="sim-topbar-transport"></div>' : ""}
           <nav class="web-switcher" aria-label="Điều hướng chính">
             <a class="switcher-tab ${isDioramaTab ? "active" : ""}" href="/dioramas" data-link aria-label="Trạm 3D"${isDioramaTab ? ' aria-current="page"' : ""}>${icon("home", { size: 17 })} <span>Trạm 3D</span></a>
             <a class="switcher-tab ${isSim ? "active" : ""}" href="/simulation" data-link aria-label="Thực hành &amp; Lập trình"${isSim ? ' aria-current="page"' : ""}>${icon("flask", { size: 17 })} <span>Thực hành &amp; Lập trình</span></a>
@@ -80,6 +81,7 @@ function renderShell(web, pathname) {
           </nav>
         </div>
         <div class="topbar-right">
+          ${isSim ? '<div id="sim-topbar-clock" class="sim-topbar-clock"></div>' : ""}
           <details class="action-menu">
             <summary class="topbar-admin-btn ${isAdminRoute ? "active" : ""}" aria-label="Quản lý phần cứng và cấu hình">${icon("settings", { size: 16 })} <span>Phần cứng</span> ${icon("chevron-down", { size: 15 })}</summary>
             <div class="action-menu-panel" aria-label="Danh mục quản lý phần cứng">

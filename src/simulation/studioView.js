@@ -455,8 +455,9 @@ export function renderSimulationStudio(container) {
     sensors: unifiedSensors,
     manualSensors: unifiedSensors,
     blocks: { ...DEFAULT_STARTER_BLOCKS },
-    pythonCode: DEFAULT_STARTER_PYTHON,
-    executablePython: DEFAULT_STARTER_PYTHON,
+    blocklyState: { blocks: { languageVersion: 0, blocks: [] } },
+    pythonCode: "",
+    executablePython: "",
     pythonDetached: false,
     objectivesMask: 0,
     latestSummary: null,
@@ -747,6 +748,7 @@ export function renderSimulationStudio(container) {
       wiring: wiringValid,
       code: codeDone,
       charts: hasRan && !running,
+      criteria: allPassed,
       grading: allPassed
     };
 
@@ -764,10 +766,38 @@ export function renderSimulationStudio(container) {
     }
   }
 
+  const DRAWER_TAB_META = {
+    wiring: { icon: "plug", title: "Đấu nối phần cứng" },
+    code: { icon: "code", title: "Lập trình" },
+    charts: { icon: "activity", title: "Đồ thị cảm biến" },
+    criteria: { icon: "clipboard-check", title: "Tiêu chí chấm điểm" },
+    grading: { icon: "award", title: "Kết quả đánh giá" }
+  };
+  let drawerOpen = true;
+
   function updatePanelPresentation() {
+    const layoutEl = container.querySelector(".sim-cockpit-layout");
+    if (layoutEl) {
+      layoutEl.classList.toggle("is-drawer-closed", !drawerOpen);
+    }
+
     const rightPanel = document.getElementById("studio-panel-right");
     if (rightPanel) {
       rightPanel.classList.toggle("mobile-open", mobileSheetOpen);
+      rightPanel.dataset.activeTab = activeTab;
+    }
+
+    const drawerTitleEl = document.getElementById("sim-drawer-title");
+    if (drawerTitleEl) {
+      const meta = DRAWER_TAB_META[activeTab] || DRAWER_TAB_META.code;
+      drawerTitleEl.innerHTML = `${icon(meta.icon, { size: 16 })} <span>${meta.title}</span>`;
+    }
+
+    const expandBtn = document.getElementById("sim-stage-expand-btn");
+    if (expandBtn) {
+      expandBtn.setAttribute("aria-pressed", drawerOpen ? "false" : "true");
+      expandBtn.setAttribute("title", drawerOpen ? "Mở rộng màn hình 3D" : "Hiện lại bảng lập trình");
+      expandBtn.innerHTML = icon(drawerOpen ? "maximize" : "minimize", { size: 15 });
     }
 
     const mobileCloseBtn = container.querySelector("[data-action='close-mobile-sheet']");
@@ -791,300 +821,143 @@ export function renderSimulationStudio(container) {
 
   function renderShell() {
     const audioSt = sirenAudio.getState();
+
+    // Mount transport controls & clock into the 44px YooLab topbar slots
+    const topbarTransport = document.getElementById("sim-topbar-transport");
+    if (topbarTransport) {
+      topbarTransport.innerHTML = `
+        <div class="sim-transport-group" id="studio-playback">
+          <button
+            class="btn sim-btn-run ${running ? "btn-danger-solid" : "btn-teal-primary"}"
+            type="button"
+            data-action="toggle-run"
+            data-testid="run-sim-btn"
+            data-running="${running ? "true" : "false"}"
+          >
+            ${running ? `${icon("square", { size: 14 })} <span>Dừng</span>` : `${icon("play", { size: 14 })} <span>Chạy</span>`}
+          </button>
+          <button
+            class="btn sim-btn-compact"
+            type="button"
+            data-action="toggle-pause"
+            data-testid="pause-sim-btn"
+            style="${running && execMode === "worker" && Number(speed) > 0 ? "" : "display:none"}"
+          >
+            ${paused ? `${icon("play", { size: 13 })} <span>Tiếp tục</span>` : `<span>Tạm dừng</span>`}
+          </button>
+          <select class="select sim-speed-select" id="studio-speed" title="Tốc độ mô phỏng" aria-label="Tốc độ mô phỏng">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+            <option value="5">5×</option>
+            <option value="0">Tức thì</option>
+          </select>
+          <span class="sim-topbar-sep" aria-hidden="true"></span>
+          <button class="btn sim-btn-compact" type="button" data-action="pulse-di1" title="Bấm nút DI1 đổi trang hiển thị màn hình LCD 1602">
+            ${icon("circle-dot", { size: 14 })} <span>Đổi trang LCD</span>
+          </button>
+          <div class="siren-audio-control sim-topbar-audio">
+            <button
+              class="btn btn-sm"
+              type="button"
+              data-action="toggle-audio"
+              id="btn-audio-toggle"
+              aria-label="${audioSt.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động"}"
+              aria-pressed="${!audioSt.muted}"
+            >
+              ${icon(audioSt.muted ? "volume-x" : "volume-2", { size: 14 })} <span>${audioSt.muted ? "Còi: Tắt" : "Còi: Bật"}</span>
+            </button>
+            <input
+              type="range"
+              min="0"
+              max="100"
+              step="5"
+              value="${audioSt.volumePct}"
+              id="studio-audio-volume"
+              data-testid="siren-volume-slider"
+              aria-label="Âm lượng còi báo động"
+              title="Âm lượng còi báo động"
+              class="siren-volume-range"
+            />
+          </div>
+        </div>
+      `;
+    }
+
+    const topbarClock = document.getElementById("sim-topbar-clock");
+    if (topbarClock) {
+      topbarClock.innerHTML = `
+        <span class="sim-clock-pill" title="Đồng hồ thời gian mô phỏng">
+          ${icon("clock", { size: 13 })}
+          <span class="hud-val" id="hud-t">0.0 s</span>
+        </span>
+      `;
+    }
+
     container.innerHTML = `
-      <div class="studio-layout-2col">
-        <!-- LEFT PANEL: 3D Station, Playback, LCD+HUD, Environmental Controls, Execution Mode & Mission Progress -->
-        <section class="studio-panel-left">
-          <div class="card" style="padding:0.8rem 1rem">
-            <div class="studio-mission-head">
-              <div style="min-width:0;flex:1">
-                <h2 style="margin:0 0 0.25rem;font-size:1.08rem" id="studio-mission-title">Trạm quan trắc môi trường – Thực hành KHTN</h2>
-                <p style="font-size:0.9rem;color:var(--text-muted);margin:0;line-height:1.5" id="studio-mission-story">
-                  Lắp ghép khối lệnh để đọc bụi mịn PM2.5, khí CO₂, nhiệt độ, độ ẩm, hiển thị lên màn hình LCD và tự động bật quạt, đèn, còi khi không khí bị ô nhiễm.
-                </p>
-              </div>
-              <a
-                class="btn btn-sm studio-loop-btn"
-                href="/learning-topics"
-                data-link
-                data-testid="goto-topics-btn"
-                title="Mở thư viện Kiến thức STEM"
-              >
-                ${icon("book", { size: 15 })}
-                <span>Kiến thức STEM</span>
-                ${icon("arrow-right", { size: 14 })}
-              </a>
-            </div>
-            ${
-              onboardDismissed
-                ? ""
-                : `<div class="onboard-tip" id="studio-onboard-tip">
-                     <span>${icon("info", { size: 15 })} Mẹo nhanh: Kéo thanh Bụi mịn lên trên 150 rồi bấm <strong>Chạy thử</strong> để xem quạt tự hút bụi và còi hú nhé!</span>
-                     <button type="button" class="btn-icon-ghost" data-action="dismiss-onboard" aria-label="Đã hiểu mẹo hướng dẫn">Đã hiểu</button>
-                   </div>`
-            }
+      <div class="studio-layout-2col sim-cockpit-layout${drawerOpen ? "" : " is-drawer-closed"}">
+        <!-- ZONE 1: Left Vertical Icon Rail (76px, stem-agri.yoobook.vn style) -->
+        <nav class="sim-icon-rail" aria-label="Thanh công cụ phòng thí nghiệm">
+          <div class="sim-rail-tabs" id="studio-tabs" role="tablist" aria-label="Bảng thực hành Trạm Quan Trắc STEM">
+            <div class="sim-rail-group-label">THIẾT LẬP</div>
+            <button class="tab-btn sim-rail-btn" type="button" role="tab" data-tab="wiring" aria-selected="false" title="Đấu nối phần cứng">
+              <span class="sim-rail-icon">${icon("plug", { size: 18 })}</span>
+              <span class="sim-rail-text">Đấu nối</span>
+              <span class="tab-check" aria-hidden="true" hidden>✓</span>
+            </button>
+            <button class="tab-btn sim-rail-btn active" type="button" role="tab" data-tab="code" aria-selected="true" title="Lập trình khối & Python">
+              <span class="sim-rail-icon">${icon("code", { size: 18 })}</span>
+              <span class="sim-rail-text">Lập trình</span>
+              <span class="tab-check" aria-hidden="true" hidden>✓</span>
+            </button>
+
+            <div class="sim-rail-group-label">QUAN SÁT</div>
+            <button class="tab-btn sim-rail-btn" type="button" role="tab" data-tab="charts" aria-selected="false" title="Đồ thị cảm biến 4 kênh">
+              <span class="sim-rail-icon">${icon("activity", { size: 18 })}</span>
+              <span class="sim-rail-text">Đồ thị</span>
+              <span class="tab-check" aria-hidden="true" hidden>✓</span>
+            </button>
+            <button class="tab-btn sim-rail-btn" type="button" role="tab" data-tab="criteria" aria-selected="false" title="4 tiêu chí chấm điểm thực hành">
+              <span class="sim-rail-icon">${icon("clipboard-check", { size: 18 })}</span>
+              <span class="sim-rail-text">Tiêu chí</span>
+              <span class="tab-check" aria-hidden="true" hidden>✓</span>
+            </button>
+            <button class="tab-btn sim-rail-btn" type="button" role="tab" data-tab="grading" aria-selected="false" title="Kết quả chấm điểm 4 nhiệm vụ">
+              <span class="sim-rail-icon">${icon("award", { size: 18 })}</span>
+              <span class="sim-rail-text">Kết quả</span>
+              <span class="tab-check" aria-hidden="true" hidden>✓</span>
+            </button>
           </div>
 
-          <div class="viewport-box studio-viewport" id="studio-3d-stage">
-            <div class="viewport-overlay-top">
-              <div class="camera-bar">
-                <button class="cam-btn" type="button" data-cam="overview">${icon("camera", { size: 14 })} <span>Quan sát trạm</span></button>
-                <button class="cam-btn" type="button" data-cam="lcd">${icon("monitor", { size: 14 })} <span>Xem cảm biến &amp; màn hình</span></button>
-                <button class="cam-btn" type="button" data-cam="board">${icon("cpu", { size: 14 })} <span>Mạch điều khiển</span></button>
-              </div>
-              <span
-                id="studio-aqi-pill"
-                class="aqi-pill aqi-good"
-                title="Trạng thái chất lượng không khí mô phỏng (tính từ PM2.5 và CO₂)"
-              >AQI 39 · Tốt</span>
-            </div>
+          <div class="sim-rail-footer">
+            <div class="sim-rail-group-label">HỌC TẬP</div>
+            <a class="sim-rail-btn" href="/learning-topics" data-link data-testid="goto-topics-btn" title="Mở thư viện Kiến thức STEM">
+              <span class="sim-rail-icon">${icon("book", { size: 18 })}</span>
+              <span class="sim-rail-text">Kiến thức</span>
+            </a>
+            <a class="sim-rail-btn" href="/dioramas" data-link title="Quay lại danh sách Trạm 3D">
+              <span class="sim-rail-icon">${icon("home", { size: 18 })}</span>
+              <span class="sim-rail-text">Trạm 3D</span>
+            </a>
           </div>
+        </nav>
 
-          <div class="studio-control-deck" data-testid="studio-control-deck">
-            <div class="studio-deck-toolbar">
-              <div class="studio-deck-toolbar-main">
-                <div class="row-wrap" id="studio-playback" style="gap:0.45rem">
-                  <button
-                    class="btn ${running ? "btn-danger-solid" : "btn-success"}"
-                    type="button"
-                    data-action="toggle-run"
-                    data-testid="run-sim-btn"
-                    data-running="${running ? "true" : "false"}"
-                  >
-                    ${running ? `${icon("square", { size: 16 })} <span>Dừng</span>` : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`}
-                  </button>
-                  <button
-                    class="btn"
-                    type="button"
-                    data-action="toggle-pause"
-                    data-testid="pause-sim-btn"
-                    style="${running && execMode === "worker" && Number(speed) > 0 ? "" : "display:none"}"
-                  >
-                    ${paused ? `${icon("play", { size: 15 })} <span>Tiếp tục</span>` : `<span>Tạm dừng</span>`}
-                  </button>
-                  <select class="select" style="width:auto;min-height:40px;padding:0.35rem 0.6rem;font-size:0.88rem" id="studio-speed" title="Tốc độ mô phỏng" aria-label="Tốc độ mô phỏng">
-                    <option value="0.5">0.5×</option>
-                    <option value="1" selected>1×</option>
-                    <option value="2">2×</option>
-                    <option value="5">5×</option>
-                    <option value="0">Tức thì</option>
-                  </select>
-                </div>
-                <div class="row-wrap" style="gap:0.45rem">
-                  <button class="btn" type="button" data-action="pulse-di1">
-                    ${icon("circle-dot", { size: 16 })} <span>Đổi trang LCD</span>
-                  </button>
-                  <div class="siren-audio-control">
-                    <button
-                      class="btn btn-sm"
-                      type="button"
-                      data-action="toggle-audio"
-                      id="btn-audio-toggle"
-                      aria-label="${audioSt.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động"}"
-                      aria-pressed="${!audioSt.muted}"
-                    >
-                      ${icon(audioSt.muted ? "volume-x" : "volume-2", { size: 16 })} <span>${audioSt.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="5"
-                      value="${audioSt.volumePct}"
-                      id="studio-audio-volume"
-                      data-testid="siren-volume-slider"
-                      aria-label="Âm lượng còi báo động"
-                      title="Âm lượng còi báo động"
-                      class="siren-volume-range"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div class="row-wrap studio-deck-scrubber" id="studio-scrubber-wrap" style="display:none">
-                <span class="studio-scrubber-title">Tiến trình mô phỏng:</span>
-                <input type="range" id="studio-scrubber" min="0" max="0" value="0" style="flex:1" disabled aria-label="Thanh tua lại mô phỏng" />
-                <span class="mono" id="studio-scrubber-label" style="font-size:0.8rem">0 / 0</span>
-              </div>
-            </div>
-
-            <div class="studio-deck-telemetry">
-              <div class="studio-telemetry-row">
-                <div class="studio-lcd-slot">
-                  <div class="lcd-widget" id="studio-lcd">
-                    <div class="lcd-line">Tram Quan Trac  </div>
-                    <div class="lcd-line">PM:38 CO2:520   </div>
-                  </div>
-                </div>
-                <div class="studio-hud-metrics" id="studio-hud">
-                  <div class="studio-hud-cell">
-                    <div class="hud-label">Bụi mịn</div>
-                    <div class="hud-val" id="hud-pm25">38.5 µg/m³</div>
-                  </div>
-                  <div class="studio-hud-cell">
-                    <div class="hud-label">Khí CO₂</div>
-                    <div class="hud-val" id="hud-co2">520 ppm</div>
-                  </div>
-                  <div class="studio-hud-cell">
-                    <div class="hud-label">Nhiệt / Ẩm</div>
-                    <div class="hud-val" id="hud-th">27.8°C · 64%</div>
-                  </div>
-                </div>
-              </div>
-              <div class="studio-status-strip">
-                <div class="studio-status-group" title="Quạt / Đèn / Còi">
-                  <span class="hud-label studio-status-label">Thiết bị</span>
-                  <div class="hud-val hud-do-chips" id="hud-do" data-do-state="0 / 0 / 0" title="Quạt / Đèn / Còi">
-                    <span class="hud-chip is-off">Quạt TẮT</span>
-                    <span class="hud-chip is-off">Đèn TẮT</span>
-                    <span class="hud-chip is-off">Còi TẮT</span>
-                  </div>
-                </div>
-                <div class="studio-time-readout">
-                  <span class="hud-label">Thời gian</span>
-                  <span class="hud-val" id="hud-t">0.0 s</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="studio-deck-env">
-              <div class="studio-env-head">
-                <h3 class="card-title studio-env-title">
-                  ${icon("wind", { size: 16 })}
-                  <span>Thử thay đổi môi trường</span>
-                </h3>
-                <button
-                  class="btn btn-sm"
-                  type="button"
-                  data-action="reset-env"
-                  data-testid="reset-env-btn"
-                  title="Đưa các thông số môi trường về mặc định an toàn"
-                >
-                  ${icon("refresh", { size: 14 })} <span>Đặt lại</span>
-                </button>
-              </div>
-              <div class="env-presets row-wrap" role="group" aria-label="Chọn nhanh tình huống môi trường">
-                ${Object.entries(SIM_PRESETS)
-                  .map(
-                    ([key, p]) => `
-                  <button
-                    class="btn btn-sm${activePreset === key ? " btn-primary" : ""}"
-                    type="button"
-                    data-sim-preset="${key}"
-                    aria-pressed="${activePreset === key ? "true" : "false"}"
-                  >
-                    ${icon(p.icon, { size: 14 })} <span>${escapeHtml(p.label)}</span>
-                  </button>`
-                  )
-                  .join("")}
-              </div>
-              <div class="stimuli-grid studio-deck-sliders">
-                <div class="slider-card">
-                  <div class="slider-head">
-                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("wind", { size: 14 })} PM2.5 (µg/m³)</span>
-                    <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                      <span class="scrub-indicator" data-sim-scrub="pm25" hidden>↓ đang giảm</span>
-                      <input class="input mono" type="number" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim-num="pm25" data-testid="stim-num-pm25" aria-label="PM2.5" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                    </span>
-                  </div>
-                  <input type="range" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim="pm25" aria-label="Thanh trượt PM2.5" />
-                </div>
-                <div class="slider-card">
-                  <div class="slider-head">
-                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("cloud", { size: 14 })} CO₂ (ppm)</span>
-                    <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                      <span class="scrub-indicator" data-sim-scrub="co2" hidden>↓ đang giảm</span>
-                      <input class="input mono" type="number" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim-num="co2" data-testid="stim-num-co2" aria-label="CO2" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                    </span>
-                  </div>
-                  <input type="range" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim="co2" aria-label="Thanh trượt CO2" />
-                </div>
-                <div class="slider-card">
-                  <div class="slider-head">
-                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("thermometer", { size: 14 })} Nhiệt độ (°C)</span>
-                    <span class="row-wrap" style="gap:0.35rem;flex-wrap:nowrap">
-                      <span class="scrub-indicator" data-sim-scrub="temp" hidden>↓ đang giảm</span>
-                      <input class="input mono" type="number" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim-num="temp" data-testid="stim-num-temp" aria-label="Nhiệt độ" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                    </span>
-                  </div>
-                  <input type="range" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim="temp" aria-label="Thanh trượt Nhiệt độ" />
-                </div>
-                <div class="slider-card">
-                  <div class="slider-head">
-                    <span style="display:inline-flex;align-items:center;gap:0.3rem">${icon("droplets", { size: 14 })} Độ ẩm (%)</span>
-                    <input class="input mono" type="number" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim-num="humidity" data-testid="stim-num-humidity" aria-label="Độ ẩm" style="width:78px;padding:0.2rem 0.4rem;font-size:0.86rem" />
-                  </div>
-                  <input type="range" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim="humidity" aria-label="Thanh trượt Độ ẩm" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="card" style="padding:0.85rem 1rem">
-            <div id="studio-objectives-summary" style="margin-bottom:0.65rem"></div>
-            <div id="studio-objectives" style="display:flex;flex-direction:column;gap:0.42rem"></div>
-
-            <details class="advanced-run-details" style="margin-top:0.75rem">
-              <summary class="advanced-run-summary">
-                <span>Tuỳ chọn nâng cao: Chạy trên thiết bị thật &amp; Lưu ý</span>
-                ${icon("chevron-down", { size: 15 })}
-              </summary>
-              <div style="margin-top:0.65rem;display:flex;flex-direction:column;gap:0.65rem">
-                <div class="row-wrap" style="justify-content:space-between;align-items:flex-end;gap:0.65rem">
-                  <div class="field" style="flex:1;min-width:210px">
-                    <label>Chế độ chạy</label>
-                    <div class="seg-group" role="group" aria-label="Chế độ chạy">
-                      <button
-                        class="seg-btn ${execMode === "worker" ? "active" : ""}"
-                        type="button"
-                        data-exec-mode="worker"
-                        title="Chạy thử trạm mà không cần kết nối thiết bị thật"
-                      >
-                        ${icon("cpu", { size: 15 })} <span>Chế độ mô phỏng</span>
-                      </button>
-                      <button class="seg-btn ${execMode === "live" ? "active" : ""}" type="button" data-exec-mode="live">
-                        ${icon("wifi", { size: 15 })} <span>Kết nối thiết bị thật</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div class="field" style="flex:1;min-width:210px;${execMode === "live" ? "" : "display:none"}" id="studio-diorama-picker-wrap">
-                    <label for="studio-diorama-select">Chọn Trạm 3D kết nối</label>
-                    <select class="select" id="studio-diorama-select"></select>
-                  </div>
-                </div>
-                <p class="sim-disclaimer" style="margin:0;font-size:0.82rem;line-height:1.45;color:var(--text-muted)">
-                  ${escapeHtml(SIM_DISCLAIMER_TEXT)}
-                </p>
-              </div>
-            </details>
-          </div>
-        </section>
-
-        <!-- RIGHT PANEL: Consolidated 4-Tab Nav + Actions Row -->
-        <aside class="studio-panel-right" id="studio-panel-right">
-          <div class="studio-nav-row" id="studio-nav-row">
-            <div class="tab-bar" id="studio-tabs" role="tablist" aria-label="Bảng thực hành Trạm Quan Trắc STEM">
-              <button class="tab-btn" type="button" role="tab" data-tab="wiring" aria-selected="false">
-                ${icon("plug", { size: 15 })}
-                <span>Đấu nối</span>
-                <span class="tab-check" aria-hidden="true" hidden>✓</span>
-              </button>
-              <button class="tab-btn active" type="button" role="tab" data-tab="code" aria-selected="true">
-                ${icon("code", { size: 15 })}
-                <span>Lập trình</span>
-                <span class="tab-check" aria-hidden="true" hidden>✓</span>
-              </button>
-              <button class="tab-btn" type="button" role="tab" data-tab="charts" aria-selected="false">
-                ${icon("activity", { size: 15 })}
-                <span>Đồ thị</span>
-                <span class="tab-check" aria-hidden="true" hidden>✓</span>
-              </button>
-              <button class="tab-btn" type="button" role="tab" data-tab="grading" aria-selected="false">
-                ${icon("award", { size: 15 })}
-                <span>Kết quả</span>
-                <span class="tab-check" aria-hidden="true" hidden>✓</span>
-              </button>
+        <!-- ZONE 2: Context-Adaptive Collapsible Drawer (Blockly / Charts / Wiring / Grading) -->
+        <aside class="studio-panel-right sim-drawer" id="studio-panel-right" data-active-tab="code">
+          <div class="sim-drawer-head" id="studio-nav-row">
+            <div class="sim-drawer-title" id="sim-drawer-title">
+              ${icon("code", { size: 16 })} <span>Lập trình</span>
             </div>
             <div class="studio-nav-actions">
+              <button
+                type="button"
+                class="sim-drawer-close"
+                data-action="toggle-drawer"
+                aria-label="Đóng bảng"
+                title="Đóng bảng để xem toàn màn hình 3D"
+              >
+                ${icon("x", { size: 16 })}
+              </button>
               <button
                 type="button"
                 class="btn btn-sm studio-mobile-close"
@@ -1098,6 +971,118 @@ export function renderSimulationStudio(container) {
           </div>
           <div id="studio-tab-body"></div>
         </aside>
+
+        <!-- ZONE 3: Right Full-Height 3D Viewport + Compact Env Dock -->
+        <section class="studio-panel-left sim-stage-column">
+          <div class="viewport-box studio-viewport sim-stage-box" id="studio-3d-stage">
+            <!-- Top-Right Fullscreen Expand Control -->
+            <div class="sim-stage-top-right">
+              <button
+                type="button"
+                class="sim-stage-expand-btn"
+                id="sim-stage-expand-btn"
+                data-action="toggle-drawer"
+                aria-label="Mở rộng màn hình 3D"
+                aria-pressed="false"
+                title="Mở rộng màn hình 3D"
+              >
+                ${icon("maximize", { size: 15 })}
+              </button>
+            </div>
+
+            <!-- Bottom Floating Scrubber inside 3D stage -->
+            <div class="sim-stage-scrubber" id="studio-scrubber-wrap" style="display:none">
+              <span class="studio-scrubber-title">Tiến trình:</span>
+              <input type="range" id="studio-scrubber" min="0" max="0" value="0" style="flex:1" disabled aria-label="Thanh tua lại mô phỏng" />
+              <span class="mono" id="studio-scrubber-label" style="font-size:0.74rem">0 / 0</span>
+            </div>
+          </div>
+
+          <!-- Compact Environment Dock directly below 3D stage -->
+          <div class="sim-env-dock">
+            <div class="sim-env-dock-head">
+              <div class="sim-env-dock-title">
+                ${icon("wind", { size: 15 })}
+                <span>Môi trường</span>
+              </div>
+              <div class="env-presets row-wrap" role="group" aria-label="Chọn nhanh tình huống môi trường">
+                ${Object.entries(SIM_PRESETS)
+                  .map(
+                    ([key, p]) => `
+                  <button
+                    class="btn btn-sm${activePreset === key ? " btn-primary" : ""}"
+                    type="button"
+                    data-sim-preset="${key}"
+                    aria-pressed="${activePreset === key ? "true" : "false"}"
+                  >
+                    ${icon(p.icon, { size: 13 })} <span>${escapeHtml(p.label)}</span>
+                  </button>`
+                  )
+                  .join("")}
+              </div>
+              <button
+                class="btn btn-sm sim-env-reset"
+                type="button"
+                data-action="reset-env"
+                data-testid="reset-env-btn"
+                title="Đưa các thông số môi trường về mặc định an toàn"
+              >
+                ${icon("refresh", { size: 13 })} <span>Đặt lại</span>
+              </button>
+            </div>
+            <div class="stimuli-grid sim-env-sliders">
+              <div class="slider-card">
+                <div class="slider-head">
+                  <span style="display:inline-flex;align-items:center;gap:0.28rem">${icon("wind", { size: 13 })} PM2.5 (µg/m³)</span>
+                  <span class="row-wrap" style="gap:0.3rem;flex-wrap:nowrap">
+                    <span class="scrub-indicator" data-sim-scrub="pm25" hidden>↓ đang giảm</span>
+                    <input class="input mono" type="number" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim-num="pm25" data-testid="stim-num-pm25" aria-label="PM2.5" />
+                  </span>
+                </div>
+                <input type="range" min="0" max="500" step="0.5" value="${state.sensors.pm25}" data-sim-stim="pm25" aria-label="Thanh trượt PM2.5" />
+              </div>
+              <div class="slider-card">
+                <div class="slider-head">
+                  <span style="display:inline-flex;align-items:center;gap:0.28rem">${icon("cloud", { size: 13 })} CO₂ (ppm)</span>
+                  <span class="row-wrap" style="gap:0.3rem;flex-wrap:nowrap">
+                    <span class="scrub-indicator" data-sim-scrub="co2" hidden>↓ đang giảm</span>
+                    <input class="input mono" type="number" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim-num="co2" data-testid="stim-num-co2" aria-label="CO2" />
+                  </span>
+                </div>
+                <input type="range" min="400" max="5000" step="10" value="${state.sensors.co2}" data-sim-stim="co2" aria-label="Thanh trượt CO2" />
+              </div>
+              <div class="slider-card">
+                <div class="slider-head">
+                  <span style="display:inline-flex;align-items:center;gap:0.28rem">${icon("thermometer", { size: 13 })} Nhiệt độ (°C)</span>
+                  <span class="row-wrap" style="gap:0.3rem;flex-wrap:nowrap">
+                    <span class="scrub-indicator" data-sim-scrub="temp" hidden>↓ đang giảm</span>
+                    <input class="input mono" type="number" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim-num="temp" data-testid="stim-num-temp" aria-label="Nhiệt độ" />
+                  </span>
+                </div>
+                <input type="range" min="0" max="50" step="0.5" value="${state.sensors.temp}" data-sim-stim="temp" aria-label="Thanh trượt Nhiệt độ" />
+              </div>
+              <div class="slider-card">
+                <div class="slider-head">
+                  <span style="display:inline-flex;align-items:center;gap:0.28rem">${icon("droplets", { size: 13 })} Độ ẩm (%)</span>
+                  <input class="input mono" type="number" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim-num="humidity" data-testid="stim-num-humidity" aria-label="Độ ẩm" />
+                </div>
+                <input type="range" min="20" max="100" step="1" value="${state.sensors.humidity}" data-sim-stim="humidity" aria-label="Thanh trượt Độ ẩm" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card studio-objectives-card" style="display:none" aria-hidden="true">
+            <div id="studio-objectives-summary"></div>
+            <div id="studio-objectives"></div>
+            <select class="select" id="studio-diorama-select"></select>
+            <span id="studio-aqi-pill" class="aqi-pill aqi-good">AQI 39 · Tốt</span>
+            <div id="studio-lcd"><div class="lcd-line">Tram Quan Trac  </div><div class="lcd-line">PM:38 CO2:520   </div></div>
+            <span id="hud-pm25">38.5 µg/m³</span>
+            <span id="hud-co2">520 ppm</span>
+            <span id="hud-th">27.8°C · 64%</span>
+            <div id="hud-do" data-do-state="0 / 0 / 0"><span class="hud-chip is-off">Quạt TẮT</span><span class="hud-chip is-off">Đèn TẮT</span><span class="hud-chip is-off">Còi TẮT</span></div>
+          </div>
+        </section>
 
         <!-- MOBILE BOTTOM SHEET BAR -->
         <div class="studio-mobile-sheet-bar">
@@ -1232,18 +1217,27 @@ export function renderSimulationStudio(container) {
     }
 
     el.innerHTML = rowsHtml;
+
+    const criteriaSummaryEl = document.getElementById("studio-criteria-summary");
+    const criteriaListEl = document.getElementById("studio-criteria-list");
+    if (criteriaSummaryEl && summaryEl) {
+      criteriaSummaryEl.innerHTML = summaryEl.innerHTML;
+    }
+    if (criteriaListEl) {
+      criteriaListEl.innerHTML = rowsHtml;
+    }
   }
 
   function updatePlaybackControls() {
     const isBusyBurst = running && execMode === "worker" && Number(speed) === 0;
-    const runBtn = container.querySelector('[data-testid="run-sim-btn"]');
+    const runBtn = document.querySelector('[data-testid="run-sim-btn"]');
     if (runBtn) {
-      runBtn.className = `btn ${running ? "btn-danger-solid" : "btn-success"}`;
+      runBtn.className = `btn sim-btn-run ${running ? "btn-danger-solid" : "btn-teal-primary"}`;
       runBtn.dataset.running = running ? "true" : "false";
       runBtn.dataset.runStatus = runStatus;
       runBtn.innerHTML = running
-        ? `${icon("square", { size: 16 })} <span>Dừng</span>`
-        : `${icon("play", { size: 16 })} <span>Chạy thử chương trình</span>`;
+        ? `${icon("square", { size: 14 })} <span>Dừng</span>`
+        : `${icon("play", { size: 14 })} <span>Chạy</span>`;
       // Keep Stop clickable during interactive playback & live mode; only lock during instant burst (speed === 0).
       runBtn.disabled = isBusyBurst;
     }
@@ -1262,13 +1256,13 @@ export function renderSimulationStudio(container) {
         : `${icon("play", { size: 13 })} <span>Chạy</span>`;
     }
 
-    const pauseBtn = container.querySelector('[data-action="toggle-pause"]');
+    const pauseBtn = document.querySelector('[data-action="toggle-pause"]');
     if (pauseBtn) {
       const showPause = running && execMode === "worker" && Number(speed) > 0;
       pauseBtn.style.display = showPause ? "" : "none";
       pauseBtn.setAttribute("aria-pressed", paused ? "true" : "false");
       pauseBtn.innerHTML = paused
-        ? `${icon("play", { size: 15 })} <span>Tiếp tục</span>`
+        ? `${icon("play", { size: 13 })} <span>Tiếp tục</span>`
         : `<span>Tạm dừng</span>`;
     }
   }
@@ -2054,6 +2048,24 @@ export function renderSimulationStudio(container) {
                   <span>Python</span>
                 </button>
               </div>
+              <button
+                class="ide-btn-template"
+                type="button"
+                data-action="load-starter-code"
+                data-testid="load-template-btn"
+                title="Tạo bộ khối lệnh / mã Python mẫu cho Trạm Quan Trắc STEM"
+              >
+                ${icon("sparkles", { size: 13 })} <span>Code mẫu</span>
+              </button>
+              <button
+                class="ide-btn-clear-code"
+                type="button"
+                data-action="clear-code"
+                data-testid="clear-code-btn"
+                title="Xoá tất cả khối lệnh / mã Python để tự tạo lại từ đầu"
+              >
+                ${icon("trash", { size: 13 })} <span>Xoá tất cả</span>
+              </button>
             </div>
             <div class="ide-toolbar-right">
               <button
@@ -2186,6 +2198,25 @@ export function renderSimulationStudio(container) {
         ch3: document.getElementById("scope-ch3"),
         ch4: document.getElementById("scope-ch4")
       });
+    } else if (activeTab === "criteria") {
+      body.innerHTML = `
+        <div class="sim-criteria-panel" data-testid="criteria-panel">
+          <p class="sim-criteria-intro">
+            Chương trình của em được chấm điểm tự động (thang 100) dựa trên <strong>4 tiêu chí</strong> sau khi bấm <strong>Nộp bài</strong>:
+          </p>
+          <div id="studio-criteria-summary"></div>
+          <div id="studio-criteria-list" class="sim-criteria-list"></div>
+          <div class="sim-criteria-actions">
+            <button class="btn btn-teal-primary" type="button" data-action="submit-program" style="flex:1">
+              ${icon("send", { size: 15 })} <span>Chấm điểm ngay (Nộp bài)</span>
+            </button>
+            <button class="btn" type="button" data-tab="grading">
+              ${icon("award", { size: 15 })} <span>Xem Kết quả</span>
+            </button>
+          </div>
+        </div>
+      `;
+      updateObjectivesSidebar();
     } else if (activeTab === "grading") {
       body.innerHTML = renderGradingTabBody();
     }
@@ -2530,9 +2561,11 @@ export function renderSimulationStudio(container) {
     const tabBtn = e.target.closest("[data-tab]");
     if (tabBtn) {
       activeTab = tabBtn.dataset.tab;
+      drawerOpen = true;
       if (window.innerWidth <= 960) {
         mobileSheetOpen = true;
       }
+      updatePanelPresentation();
       renderRightTabBody();
       return;
     }
@@ -2669,6 +2702,9 @@ export function renderSimulationStudio(container) {
       state.wiring = { ...DEFAULT_WIRING };
       renderRightTabBody();
       showToast("Đã khôi phục cấu hình đấu nối mặc định 8 thiết bị.", "success");
+    } else if (action === "toggle-drawer") {
+      drawerOpen = !drawerOpen;
+      updatePanelPresentation();
     } else if (action === "toggle-mobile-sheet") {
       mobileSheetOpen = !mobileSheetOpen;
       updatePanelPresentation();
@@ -2678,7 +2714,7 @@ export function renderSimulationStudio(container) {
     } else if (action === "toggle-audio") {
       sirenAudio.unlock();
       const next = sirenAudio.toggleMuted();
-      btn.innerHTML = `${icon(next.muted ? "volume-x" : "volume-2", { size: 16 })} <span>${next.muted ? "Âm còi: Tắt" : "Âm còi: Bật"}</span>`;
+      btn.innerHTML = `${icon(next.muted ? "volume-x" : "volume-2", { size: 14 })} <span>${next.muted ? "Còi: Tắt" : "Còi: Bật"}</span>`;
       btn.setAttribute("aria-label", next.muted ? "Bật âm thanh còi báo động" : "Tắt âm thanh còi báo động");
       btn.setAttribute("aria-pressed", next.muted ? "false" : "true");
     } else if (action === "dismiss-onboard") {
@@ -2698,6 +2734,38 @@ export function renderSimulationStudio(container) {
       consoleEntries = [];
       consoleUnread = 0;
       renderConsoleDrawer();
+    } else if (action === "load-starter-code") {
+      state.thresholds = { ...DEFAULT_THRESHOLDS };
+      state.blocks = { ...DEFAULT_STARTER_BLOCKS };
+      state.thresholdErrors = [];
+      state.pythonDetached = false;
+      errorPythonLine = null;
+      if (editorSubMode === "blockly" && blocklyHandle) {
+        blocklyHandle.resetToStarter(DEFAULT_THRESHOLDS, DEFAULT_STARTER_BLOCKS);
+      } else {
+        state.blocklyState = null;
+        state.pythonCode = DEFAULT_STARTER_PYTHON;
+        state.executablePython = DEFAULT_STARTER_PYTHON;
+        renderRightTabBody();
+      }
+      oscilloscope.setThresholds(state.thresholds);
+      showToast("Đã tạo code mẫu Trạm Quan Trắc STEM!", "success");
+    } else if (action === "clear-code") {
+      if (running) {
+        stopExecution({ logToConsole: false });
+      }
+      state.thresholdErrors = [];
+      state.pythonDetached = false;
+      errorPythonLine = null;
+      if (editorSubMode === "blockly" && blocklyHandle) {
+        blocklyHandle.clearWorkspace();
+      } else {
+        state.blocklyState = { blocks: { languageVersion: 0, blocks: [] } };
+        state.pythonCode = "";
+        state.executablePython = "";
+        renderRightTabBody();
+      }
+      showToast("Đã xoá toàn bộ code — em có thể tự tạo lại từ đầu!", "info");
     } else if (action === "submit-program") {
       await submitProgram();
     } else if (action === "sync-blocks-to-python") {
@@ -3022,6 +3090,11 @@ export function renderSimulationStudio(container) {
     }
   };
 
+  const topbarTransportEl = document.getElementById("sim-topbar-transport");
+  topbarTransportEl?.addEventListener("click", onClick);
+  topbarTransportEl?.addEventListener("input", onInput);
+  topbarTransportEl?.addEventListener("change", onChange);
+
   container.addEventListener("click", onClick);
   container.addEventListener("pointerdown", onPointerDown);
   container.addEventListener("touchstart", onPointerDown, { passive: true });
@@ -3065,6 +3138,12 @@ export function renderSimulationStudio(container) {
     resizeObserver?.disconnect();
     resizeObserver = null;
     scene3d?.dispose();
+    topbarTransportEl?.removeEventListener("click", onClick);
+    topbarTransportEl?.removeEventListener("input", onInput);
+    topbarTransportEl?.removeEventListener("change", onChange);
+    if (topbarTransportEl) topbarTransportEl.innerHTML = "";
+    const topbarClockEl = document.getElementById("sim-topbar-clock");
+    if (topbarClockEl) topbarClockEl.innerHTML = "";
     container.removeEventListener("click", onClick);
     container.removeEventListener("pointerdown", onPointerDown);
     container.removeEventListener("touchstart", onPointerDown);

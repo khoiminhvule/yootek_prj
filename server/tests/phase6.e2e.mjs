@@ -217,21 +217,29 @@ async function runE2E() {
     await page.waitForSelector("#studio-3d-stage canvas");
     await waitFor(async () => (await page.locator("#studio-diorama-select option").count()) > 0, 10000);
 
-    // Ensure "API Python hỗ trợ", "Bộ não ESP32" are gone and Python editor is behind Xem mã Python button
+    // Ensure "API Python hỗ trợ", "Bộ não ESP32" and removed 3D overlays are gone
     const simInitialText = await page.textContent("body");
     assert.ok(!simInitialText.includes("API Python hỗ trợ"), "Python API helper box must be hidden");
     assert.ok(!simInitialText.includes("Bộ não ESP32"), "Legacy Bộ não ESP32 must not appear in /simulation");
-    assert.ok(simInitialText.includes("Mạch điều khiển"), "Humanized Mạch điều khiển must appear in /simulation");
+    assert.equal(await page.locator(".sim-float-hud").count(), 0, "Floating HUD overlay on 3D stage must be removed");
+    assert.equal(await page.locator(".sim-stage-cams").count(), 0, "Floating camera preset buttons on 3D stage must be removed");
     await page.waitForSelector('[data-testid="toggle-python-mode-btn"]');
     await page.waitForSelector('[data-testid="siren-volume-slider"]');
     for (const secret of ["YooLab", "YooTek", "YOOSTEM", "yoolife", "yoobook", "BanLinhKien", "Waveshare", "670.000"]) {
       assert.ok(!simInitialText.includes(secret), `Forbidden identifier "${secret}" leaked in /simulation`);
     }
 
-    // Verify consolidated 4-tab navigation (no stepper, no Ngưỡng tab)
+    // Verify consolidated 5-tab Icon Rail navigation (wiring, code, charts, criteria, grading)
     assert.equal(await page.locator("#studio-stepper").count(), 0, "Stepper bar must be removed");
     assert.equal(await page.locator('[data-tab="config"]').count(), 0, "Ngưỡng tab must be removed");
-    assert.equal(await page.locator("#studio-tabs .tab-btn").count(), 4, "Exactly 4 studio tabs must exist");
+    assert.equal(await page.locator("#studio-tabs .tab-btn").count(), 5, "Exactly 5 studio rail tabs must exist");
+    const tabOrder = await page.locator("#studio-tabs .tab-btn").evaluateAll((els) => els.map((e) => e.dataset.tab));
+    assert.deepEqual(tabOrder, ["wiring", "code", "charts", "criteria", "grading"], "Tiêu chí tab must sit between Đồ thị and Kết quả");
+
+    // Verify Tiêu chí tab displays all 4 grading criteria clearly
+    await page.click('[data-tab="criteria"]');
+    await page.waitForSelector('[data-testid="criteria-panel"]');
+    assert.equal(await page.locator('#studio-criteria-list .obj-item').count(), 4, "Criteria tab must render all 4 grading objectives");
 
     // Verify beginner-friendly Đấu nối tab: summary cards visible, advanced .board-diagram collapsed by default
     await page.click('[data-tab="wiring"]');
@@ -251,16 +259,22 @@ async function runE2E() {
     // Verify #studio-diorama-select exists inside collapsible advanced options
     await page.waitForSelector("#studio-diorama-select", { state: "attached" });
 
-    // Verify Scratch Blockly workspace renders in Lập trình tab and removed clutter controls stay gone
+    // Verify Scratch Blockly workspace starts blank for student exploration, then Code mẫu loads starter blocks
     await page.click('[data-tab="code"]');
     await page.waitForSelector('[data-testid="scratch-blockly-workspace"] .blocklySvg');
+    assert.equal(await page.locator('[data-stem-field="pm25-danger"]').count(), 0, "Coding workspace must start blank before clicking Code mẫu");
     assert.equal(await page.locator('[data-testid="send-lcd-footer-btn"]').count(), 0, "LCD footer button under Blockly must be removed");
     assert.equal(await page.locator('[data-testid="ide-theme-select"]').count(), 0, "Duplicate IDE theme dropdown must be removed");
-    assert.equal(await page.locator('[data-testid="reset-starter-btn"]').count(), 0, "Bài mẫu button must be removed");
+    assert.equal(await page.locator('[data-testid="reset-starter-btn"]').count(), 0, "Legacy Bài mẫu button must be removed");
     assert.equal(await page.locator('[data-action="toggle-expand-editor"]').count(), 0, "Mở rộng button must be removed");
     assert.equal(await page.locator('[data-testid="env-mode-manual"]').count(), 0, "Tự nhập số pill must be removed");
     assert.equal(await page.locator('[data-testid="env-mode-auto"]').count(), 0, "Kịch bản 60s pill must be removed");
     assert.equal(await page.locator('[data-testid="randomize-stim-btn"]').count(), 0, "Ngẫu nhiên button must be removed");
+    await page.click('[data-testid="load-template-btn"]');
+    await page.waitForSelector('[data-stem-field="pm25-danger"]');
+    await page.click('[data-testid="clear-code-btn"]');
+    assert.equal(await page.locator('[data-stem-field="pm25-danger"]').count(), 0, "Clear Code button must clear all blocks back to blank");
+    await page.click('[data-testid="load-template-btn"]');
     await page.waitForSelector('[data-stem-field="pm25-danger"]');
 
     // Verify zero KIỂM THỬ / Tác động 3D / chip 4/4 / Code vừa thay đổi remain
