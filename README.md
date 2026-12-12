@@ -105,9 +105,9 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
       <sub><strong>Inline Block Validation</strong> — Red SVG border and Vietnamese alert banner triggered immediately when <code>Danger &lt;= Warning</code>.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="./docs/images/learning-topics.png" width="430" alt="Aligned STEM Learning Topics Library" />
+      <img src="./docs/images/learning-topics.png" width="430" alt="THCS Natural Sciences Knowledge Hub & Quick Quiz" />
       <br />
-      <sub><strong>STEM Knowledge Library (<code>/learning-topics</code>)</strong> — Evenly aligned card buttons and non-stretching expandable Key Components.</sub>
+      <sub><strong>THCS Natural Sciences Hub (<code>/learning-topics</code>)</strong> — 4 single-row KHTN science cards with equal expanded heights and a 4-question interactive Quick Quiz.</sub>
     </td>
   </tr>
 </table>
