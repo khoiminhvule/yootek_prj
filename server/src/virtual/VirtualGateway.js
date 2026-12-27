@@ -50,6 +50,19 @@ export class VirtualGateway {
     this.client = null;
     this.tickTimer = null;
     this.buttonReleaseTimer = null;
+    this.pendingTimers = new Set();
+    this.telemetryDebounceTimer = null;
+    this.lastTelemetryTs = 0;
+  }
+
+  scheduleTimer(fn, delayMs) {
+    const handle = setTimeout(() => {
+      this.pendingTimers.delete(handle);
+      fn();
+    }, delayMs);
+    handle.unref?.();
+    this.pendingTimers.add(handle);
+    return handle;
   }
 
   async connect() {
@@ -69,23 +82,36 @@ export class VirtualGateway {
       });
 
       this.client = client;
+      let settled = false;
 
       const onError = (err) => {
-        client.off("connect", onConnect);
-        reject(err);
+        if (!settled) {
+          settled = true;
+          client.off("connect", onConnect);
+          reject(err);
+        }
+        // Keep persistent error listener attached post-connect so transient socket errors never crash the process
       };
 
       const onConnect = () => {
-        client.off("error", onError);
         client.subscribe(`stem/${this.macAddress}/down/#`, { qos: 1 }, (err) => {
-          if (err) return reject(err);
+          if (err) {
+            if (!settled) {
+              settled = true;
+              reject(err);
+            }
+            return;
+          }
           this.publishStatus(true);
           this.publishConfig();
-          resolve();
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
         });
       };
 
-      client.once("error", onError);
+      client.on("error", onError);
       client.on("connect", onConnect);
       client.on("message", (topic, buf) => this.handleMessage(topic, buf));
     });
@@ -140,7 +166,27 @@ export class VirtualGateway {
 
   publishTelemetry() {
     if (this.faultMode === "offline") return;
+    if (this.telemetryDebounceTimer) {
+      clearTimeout(this.telemetryDebounceTimer);
+      this.pendingTimers.delete(this.telemetryDebounceTimer);
+      this.telemetryDebounceTimer = null;
+    }
+    this.lastTelemetryTs = Date.now();
     this.publishJson(topicUpTelemetry(this.macAddress), this.env.toTelemetryPayload(), { qos: 0 });
+  }
+
+  scheduleCoalescedTelemetry({ stateChanged = true } = {}) {
+    if (this.faultMode === "offline") return;
+    const now = Date.now();
+    if (!stateChanged && now - this.lastTelemetryTs < 150) {
+      return;
+    }
+    if (this.telemetryDebounceTimer) return;
+    const delayMs = now - this.lastTelemetryTs < 150 ? 45 : 35;
+    this.telemetryDebounceTimer = this.scheduleTimer(() => {
+      this.telemetryDebounceTimer = null;
+      this.publishTelemetry();
+    }, delayMs);
   }
 
   stepEnvironment(opts = {}) {
@@ -169,6 +215,10 @@ export class VirtualGateway {
     }
     if (this.seenCids.has(cid)) return true;
     this.seenCids.set(cid, now + 60_000);
+    while (this.seenCids.size > 500) {
+      const oldest = this.seenCids.keys().next().value;
+      this.seenCids.delete(oldest);
+    }
     return false;
   }
 
@@ -188,7 +238,7 @@ export class VirtualGateway {
 
     if (channel === "scan") {
       if (this.faultMode === "drop_ack") return;
-      setTimeout(() => this.publishConfig(msg.cid), this.ackDelayMs);
+      this.scheduleTimer(() => this.publishConfig(msg.cid), this.ackDelayMs);
       return;
     }
 
@@ -238,7 +288,7 @@ export class VirtualGateway {
         this.portsConfig[key] = msg.label;
       }
 
-      setTimeout(() => {
+      this.scheduleTimer(() => {
         this.publishJson(
           topicUpAck(this.macAddress),
           { v: 1, cid: msg.cid, ts: Date.now(), ok: true, applied: msg.port ?? {} },
@@ -251,25 +301,34 @@ export class VirtualGateway {
     if (channel === "cmd") {
       const target = msg.target ?? {};
       let appliedValue = msg.value;
+      let stateChanged = false;
+      const isLcdCmd = msg.op === "lcd" || target.kind === "I2C";
 
       if (target.kind === "DO" && Number.isInteger(target.index) && target.index >= 1 && target.index <= 8) {
+        const prevBit = this.env.getDoBit(target.index);
         if (msg.op === "toggle") {
-          appliedValue = !this.env.getDoBit(target.index);
+          appliedValue = !prevBit;
         } else {
           appliedValue = Boolean(msg.value);
         }
+        stateChanged = prevBit !== appliedValue;
         this.env.setDoBit(target.index, appliedValue);
       } else if (target.kind === "PWM" && Number.isInteger(target.index) && target.index >= 1 && target.index <= 2) {
+        const prevPwm = this.env.getPwm(target.index);
         if (msg.op === "toggle") {
-          appliedValue = this.env.getPwm(target.index) > 0 ? 0 : 100;
+          appliedValue = prevPwm > 0 ? 0 : 100;
         } else if (typeof msg.value === "boolean") {
           appliedValue = msg.value ? 100 : 0;
         } else {
           appliedValue = Math.max(0, Math.min(100, Number(msg.value) || 0));
         }
+        stateChanged = prevPwm !== appliedValue;
         this.env.setPwm(target.index, appliedValue);
-      } else if (msg.op === "lcd" || target.kind === "I2C") {
+      } else if (isLcdCmd) {
+        const prevLines = this.env.getState().bus?.i2c?.["0x27"]?.lines ?? ["", ""];
         this.env.setLcdLines(msg.value?.lines ?? []);
+        const nextLines = this.env.getState().bus?.i2c?.["0x27"]?.lines ?? ["", ""];
+        stateChanged = prevLines[0] !== nextLines[0] || prevLines[1] !== nextLines[1];
       } else {
         this.publishJson(
           topicUpAck(this.macAddress),
@@ -279,7 +338,7 @@ export class VirtualGateway {
         return;
       }
 
-      setTimeout(() => {
+      this.scheduleTimer(() => {
         this.publishJson(
           topicUpAck(this.macAddress),
           {
@@ -291,7 +350,10 @@ export class VirtualGateway {
           },
           { qos: 1 }
         );
-        this.publishTelemetry();
+        if (isLcdCmd && !stateChanged) {
+          return;
+        }
+        this.scheduleCoalescedTelemetry({ stateChanged });
       }, this.ackDelayMs);
     }
   }
@@ -301,6 +363,14 @@ export class VirtualGateway {
       clearTimeout(this.buttonReleaseTimer);
       this.buttonReleaseTimer = null;
     }
+    if (this.telemetryDebounceTimer) {
+      clearTimeout(this.telemetryDebounceTimer);
+      this.telemetryDebounceTimer = null;
+    }
+    for (const handle of this.pendingTimers) {
+      clearTimeout(handle);
+    }
+    this.pendingTimers.clear();
     if (this.tickTimer) {
       clearInterval(this.tickTimer);
       this.tickTimer = null;

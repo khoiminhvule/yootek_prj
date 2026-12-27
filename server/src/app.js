@@ -13,6 +13,8 @@ import { createDioramasRouter } from "./api/dioramas.js";
 import { createGatewaysRouter } from "./api/gateways.js";
 import { createDevicesRouter } from "./api/devices.js";
 import { createCatalogRouter } from "./api/catalog.js";
+import { createMiddlewareRouter } from "./api/middleware.js";
+import { createCompanyAdapter } from "./mqtt/companyAdapter.js";
 import { asyncHandler } from "./api/helpers.js";
 
 /**
@@ -23,10 +25,12 @@ export function createApp({
   prisma,
   sseHub,
   mqttAdapter,
+  companyAdapter = null,
   uploadDir = resolve("server/uploads"),
   staticDir = resolve("dist"),
   maxModelBytes = 50 * 1024 * 1024
 }) {
+  const activeCompanyAdapter = companyAdapter || createCompanyAdapter({ sseHub });
   const app = express();
   mkdirSync(uploadDir, { recursive: true });
 
@@ -75,6 +79,7 @@ export function createApp({
   app.use("/api/templates", templatesRouter);
   app.use("/api/scenarios", scenariosRouter);
   app.use("/api/learning-topics", topicsRouter);
+  app.use("/api/middleware", createMiddlewareRouter({ companyAdapter: activeCompanyAdapter }));
 
   // Dev/Test Virtual ESP32 hooks
   app.post(

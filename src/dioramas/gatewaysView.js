@@ -243,12 +243,32 @@ export function renderGatewaysList(container, { navigate }) {
   renderTable();
   container.addEventListener("click", onClick);
   container.addEventListener("submit", onSubmit);
-  const unsub = sseClient.on("gateway.updated", () => load());
+  let reloadTimer = null;
+  function scheduleReload() {
+    if (disposed || reloadTimer) return;
+    reloadTimer = setTimeout(() => {
+      reloadTimer = null;
+      if (!disposed) load();
+    }, 400);
+  }
+  const unsub = sseClient.on("gateway.updated", (p) => {
+    const existing = gateways.find((g) => g.id === p?.id);
+    if (existing) {
+      const onlineChanged = p.online !== undefined && existing.online !== p.online;
+      const scannedChanged = Boolean(p.configScannedAt);
+      if (!onlineChanged && !scannedChanged) return;
+    }
+    scheduleReload();
+  });
 
   load();
 
   return () => {
     disposed = true;
+    if (reloadTimer) {
+      clearTimeout(reloadTimer);
+      reloadTimer = null;
+    }
     container.removeEventListener("click", onClick);
     container.removeEventListener("submit", onSubmit);
     unsub();
@@ -399,14 +419,32 @@ export function renderGatewayDetail(container, { params }) {
   };
 
   container.addEventListener("click", onClick);
+  let reloadTimer = null;
+  function scheduleReload() {
+    if (disposed || reloadTimer) return;
+    reloadTimer = setTimeout(() => {
+      reloadTimer = null;
+      if (!disposed) load();
+    }, 300);
+  }
   const unsub = sseClient.on("gateway.updated", (p) => {
-    if (p?.id === gatewayId) load();
+    if (p?.id !== gatewayId) return;
+    if (gateway) {
+      const onlineChanged = p.online !== undefined && gateway.online !== p.online;
+      const scannedChanged = Boolean(p.configScannedAt);
+      if (!onlineChanged && !scannedChanged) return;
+    }
+    scheduleReload();
   });
 
   load();
 
   return () => {
     disposed = true;
+    if (reloadTimer) {
+      clearTimeout(reloadTimer);
+      reloadTimer = null;
+    }
     container.removeEventListener("click", onClick);
     unsub();
   };

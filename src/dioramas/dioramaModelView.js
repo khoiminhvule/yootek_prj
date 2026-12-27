@@ -160,6 +160,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   const discoveredParts = new Set();
   let lcdPage = 0;
   let stationMode = "autonomous";
+  let disposed = false;
 
   // Unified sensor state read by sliders, readouts, LCD, AQI HUD, and 3D station
   const sensors = { pm25: 38.5, co2: 520, temp: 27.8, humidity: 64 };
@@ -168,8 +169,11 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   const dragHoldUntil = { pm25: 0, co2: 0, temp: 0, humidity: 0 };
   let draggingKey = null;
   let smoothRafId = null;
+  let dynamicThrottleTimer = null;
+  let dynamicRafId = null;
+  let pendingStructuralUpdate = false;
 
-  const toggleCtrl = createToggleController({ onUpdate: updateDynamicSections });
+  const toggleCtrl = createToggleController({ onUpdate: () => scheduleDynamicUpdate({ structural: false }) });
 
   function isFanCurrentlyOn() {
     const fan = (viewData?.devices || []).find((d) => d.deviceType === "FAN");
@@ -429,8 +433,25 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     smoothRafId = requestAnimationFrame(tick);
   }
 
-  function updateDynamicSections() {
-    if (!viewData) return;
+  function scheduleDynamicUpdate({ structural = false } = {}) {
+    if (disposed) return;
+    if (structural) pendingStructuralUpdate = true;
+    if (dynamicThrottleTimer || dynamicRafId != null) return;
+    dynamicThrottleTimer = setTimeout(() => {
+      dynamicThrottleTimer = null;
+      if (disposed) return;
+      dynamicRafId = requestAnimationFrame(() => {
+        dynamicRafId = null;
+        if (disposed) return;
+        const includeBindings = pendingStructuralUpdate;
+        pendingStructuralUpdate = false;
+        updateDynamicSections({ includeBindings });
+      });
+    }, 150);
+  }
+
+  function updateDynamicSections({ includeBindings = true } = {}) {
+    if (disposed || !viewData) return;
 
     const titleEl = document.getElementById("dio-title");
     const backEl = document.getElementById("dio-back-name");
@@ -451,7 +472,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     if (mode === "view") {
       renderLiveDevicesCard();
       renderTopicDrawer();
-    } else {
+    } else if (includeBindings) {
       renderModelBindingsPanel();
     }
   }
@@ -826,6 +847,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
         requests.push(catalogApi.listTopics());
       }
       const [v, topicsRes] = await Promise.all(requests);
+      if (disposed) return;
       viewData = v;
       if (topicsRes?.data) allTopics = topicsRes.data;
       syncStimFromDevices({ initial: !wasLoaded });
@@ -833,13 +855,14 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
       if (loadModelIfGlb && viewData.sceneType === "glb" && viewData.modelUrl && scene3d) {
         try {
           glbMeta = await scene3d.loadGlb(viewData.modelUrl);
+          if (disposed) return;
         } catch (err) {
-          showToast(`Không tải được tệp GLB: ${err.message}`, "warn");
+          if (!disposed) showToast(`Không tải được tệp GLB: ${err.message}`, "warn");
         }
       }
-      updateDynamicSections();
+      updateDynamicSections({ includeBindings: true });
     } catch (err) {
-      showToast(err.message || "Không tải được giao diện 3D sa bàn.", "error");
+      if (!disposed) showToast(err.message || "Không tải được giao diện 3D sa bàn.", "error");
     }
   }
 
@@ -1111,7 +1134,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   window.addEventListener("touchend", releaseDrag);
 
   const unsubDev = sseClient.on("device.updated", (payload) => {
-    if (!viewData) return;
+    if (disposed || !viewData) return;
     const dev = viewData.devices.find((d) => d.id === payload?.id);
     if (!dev) return;
     if (payload.attributes) {
@@ -1121,11 +1144,11 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
     if (payload.attributeMapping) dev.attributeMapping = payload.attributeMapping;
     syncStimFromDevices();
     toggleCtrl.handleDeviceUpdated(payload);
-    updateDynamicSections();
+    scheduleDynamicUpdate({ structural: false });
   });
 
   const unsubTel = sseClient.on("telemetry", (payload) => {
-    if (!viewData) return;
+    if (disposed || !viewData) return;
     const allowedGateways = new Set([
       ...(viewData.gatewayIds || []),
       ...(viewData.devices || []).map((d) => d.gatewayId).filter(Boolean)
@@ -1147,7 +1170,7 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
       sirenAudio.setBuzzerActive(Boolean(payload.do[2]));
     }
     ensureSmoothRaf();
-    updateDynamicSections();
+    scheduleDynamicUpdate({ structural: false });
   });
 
   const unsubCmd = sseClient.on("command.updated", (payload) => toggleCtrl.handleCommandUpdated(payload));
@@ -1158,9 +1181,18 @@ export function renderDioramaModelView(container, { params, mode = "view" }) {
   loadView({ loadModelIfGlb: true });
 
   return () => {
+    disposed = true;
     sirenAudio.stopImmediate();
     if (stimTimer) clearTimeout(stimTimer);
     if (smoothRafId != null) cancelAnimationFrame(smoothRafId);
+    if (dynamicThrottleTimer) {
+      clearTimeout(dynamicThrottleTimer);
+      dynamicThrottleTimer = null;
+    }
+    if (dynamicRafId != null) {
+      cancelAnimationFrame(dynamicRafId);
+      dynamicRafId = null;
+    }
     toggleCtrl.dispose();
     scene3d?.dispose();
     container.removeEventListener("click", onClick);

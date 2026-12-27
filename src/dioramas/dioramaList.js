@@ -9,6 +9,7 @@ export function renderDioramaList(container, { navigate }) {
   let modalMode = null; // "blank" | "template" | null
   let disposed = false;
   let reloadTimer = null;
+  const lastDeviceStatus = new Map();
 
   function renderShell() {
     container.innerHTML = `
@@ -358,7 +359,19 @@ export function renderDioramaList(container, { navigate }) {
   container.addEventListener("submit", onSubmit);
 
   const unsub1 = sseClient.on("diorama.updated", scheduleReload);
-  const unsub2 = sseClient.on("device.updated", scheduleReload);
+  const unsub2 = sseClient.on("device.updated", (payload) => {
+    const attrs = payload?.attributes;
+    if (!payload?.id || !attrs || typeof attrs.status !== "boolean") return;
+    // Ignore sensor/display telemetry ticks; only react when an actuator's ON/OFF status actually changes
+    if (attrs.value !== undefined || attrs.temp !== undefined || attrs.line1 !== undefined) return;
+    const prev = lastDeviceStatus.get(payload.id);
+    lastDeviceStatus.set(payload.id, attrs.status);
+    if (prev === attrs.status) return;
+    scheduleReload();
+  });
+  const unsub3 = sseClient.on("gateway.updated", (payload) => {
+    if (payload?.online !== undefined) scheduleReload();
+  });
 
   load();
 
@@ -369,5 +382,6 @@ export function renderDioramaList(container, { navigate }) {
     container.removeEventListener("submit", onSubmit);
     unsub1();
     unsub2();
+    unsub3();
   };
 }

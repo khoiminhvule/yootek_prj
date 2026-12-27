@@ -27,8 +27,26 @@ export function renderDevicesList(container, { navigate }) {
   let showCreateModal = false;
   let loading = true;
   let disposed = false;
+  let listRafId = null;
+  let unknownReloadTimer = null;
 
-  const toggleCtrl = createToggleController({ onUpdate: renderListBody });
+  function scheduleListRender() {
+    if (disposed || listRafId != null) return;
+    listRafId = requestAnimationFrame(() => {
+      listRafId = null;
+      if (!disposed) renderListBody();
+    });
+  }
+
+  function scheduleUnknownReload() {
+    if (disposed || unknownReloadTimer) return;
+    unknownReloadTimer = setTimeout(() => {
+      unknownReloadTimer = null;
+      if (!disposed) load();
+    }, 400);
+  }
+
+  const toggleCtrl = createToggleController({ onUpdate: scheduleListRender });
 
   function renderShell() {
     container.innerHTML = `
@@ -263,14 +281,14 @@ export function renderDevicesList(container, { navigate }) {
   const unsubDev = sseClient.on("device.updated", (payload) => {
     const dev = devices.find((d) => d.id === payload?.id);
     if (!dev) {
-      load();
+      scheduleUnknownReload();
       return;
     }
     if (payload.attributes) dev.attributes = payload.attributes;
     if (payload.attributeMapping) dev.attributeMapping = payload.attributeMapping;
     summary.on = devices.filter((d) => Boolean(d.attributes?.status)).length;
     toggleCtrl.handleDeviceUpdated(payload);
-    renderListBody();
+    scheduleListRender();
   });
   const unsubCmd = sseClient.on("command.updated", (p) => toggleCtrl.handleCommandUpdated(p));
 
@@ -278,6 +296,14 @@ export function renderDevicesList(container, { navigate }) {
 
   return () => {
     disposed = true;
+    if (listRafId != null) {
+      cancelAnimationFrame(listRafId);
+      listRafId = null;
+    }
+    if (unknownReloadTimer) {
+      clearTimeout(unknownReloadTimer);
+      unknownReloadTimer = null;
+    }
     toggleCtrl.dispose();
     container.removeEventListener("change", onChange);
     container.removeEventListener("click", onClick);
@@ -296,8 +322,17 @@ export function renderDeviceDetail(container, { params }) {
   let portWaiting = false;
   let portError = "";
   let disposed = false;
+  let liveRafId = null;
 
-  const toggleCtrl = createToggleController({ onUpdate: renderLiveStatus });
+  function scheduleLiveStatusRender() {
+    if (disposed || liveRafId != null) return;
+    liveRafId = requestAnimationFrame(() => {
+      liveRafId = null;
+      if (!disposed) renderLiveStatus();
+    });
+  }
+
+  const toggleCtrl = createToggleController({ onUpdate: scheduleLiveStatusRender });
 
   function getDeviceMeta() {
     return (
@@ -674,7 +709,7 @@ export function renderDeviceDetail(container, { params }) {
     if (payload.attributes) device.attributes = payload.attributes;
     if (payload.attributeMapping) device.attributeMapping = payload.attributeMapping;
     toggleCtrl.handleDeviceUpdated(payload);
-    renderLiveStatus();
+    scheduleLiveStatusRender();
   });
   const unsubCmd = sseClient.on("command.updated", (p) => toggleCtrl.handleCommandUpdated(p));
 
@@ -682,6 +717,10 @@ export function renderDeviceDetail(container, { params }) {
 
   return () => {
     disposed = true;
+    if (liveRafId != null) {
+      cancelAnimationFrame(liveRafId);
+      liveRafId = null;
+    }
     toggleCtrl.dispose();
     container.removeEventListener("change", onChange);
     container.removeEventListener("click", onClick);

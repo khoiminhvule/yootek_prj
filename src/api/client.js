@@ -121,6 +121,36 @@ export const gatewaysApi = {
   rescan: (id) => apiRequest(`/api/gateways/${encodeURIComponent(id)}/rescan`, { method: "POST", body: {} })
 };
 
+export const middlewareApi = {
+  getConfig: () => apiRequest("/api/middleware/config"),
+  updateBroker: (payload) =>
+    apiRequest("/api/middleware/config/broker", {
+      method: "PATCH",
+      body: payload
+    }),
+  updatePort: (port, payload) =>
+    apiRequest(`/api/middleware/config/ports/${encodeURIComponent(port)}`, {
+      method: "PUT",
+      body: payload
+    }),
+  updateAllPorts: (ports) =>
+    apiRequest("/api/middleware/config/ports", {
+      method: "PUT",
+      body: { ports }
+    }),
+  updateRuntime: (payload) =>
+    apiRequest("/api/middleware/config/runtime", {
+      method: "PATCH",
+      body: payload
+    }),
+  reset: () => apiRequest("/api/middleware/config/reset", { method: "POST", body: {} }),
+  test: (action, params = {}) =>
+    apiRequest("/api/middleware/test", {
+      method: "POST",
+      body: { action, ...params }
+    })
+};
+
 export const devicesApi = {
   list: (query = {}) => {
     const params = new URLSearchParams();
@@ -184,7 +214,8 @@ const SSE_EVENTS = [
   "telemetry",
   "diorama.updated",
   "scenario.event",
-  "command.updated"
+  "command.updated",
+  "middleware_event"
 ];
 
 class SseClient {
@@ -192,6 +223,10 @@ class SseClient {
   #status = "connecting";
   #listeners = new Map();
   #statusListeners = new Set();
+  #reconnectTimer = null;
+  #reconnectDelayMs = 1000;
+  #closed = false;
+  #pagehideBound = false;
 
   getStatus() {
     return this.#status;
@@ -209,30 +244,67 @@ class SseClient {
     }
   }
 
+  #scheduleReconnect() {
+    if (this.#closed || this.#reconnectTimer) return;
+    const delay = this.#reconnectDelayMs;
+    this.#reconnectDelayMs = delay < 2000 ? 2000 : 5000;
+    this.#reconnectTimer = setTimeout(() => {
+      this.#reconnectTimer = null;
+      if (!this.#closed) {
+        this.start();
+      }
+    }, delay);
+  }
+
   start() {
     if (this.#source || typeof EventSource === "undefined") return;
+    this.#closed = false;
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+    if (!this.#pagehideBound && typeof window !== "undefined") {
+      this.#pagehideBound = true;
+      window.addEventListener("pagehide", () => this.close());
+    }
+
     this.#setStatus("connecting");
     const es = new EventSource("/api/devices/events");
     this.#source = es;
 
     es.onopen = () => {
+      this.#reconnectDelayMs = 1000;
       this.#setStatus("connected");
     };
 
     es.onerror = () => {
-      this.#setStatus(es.readyState === EventSource.CLOSED ? "disconnected" : "connecting");
+      if (this.#closed) return;
+      if (es.readyState === EventSource.CLOSED) {
+        this.#setStatus("disconnected");
+        try {
+          es.close();
+        } catch {
+          // ignore
+        }
+        if (this.#source === es) {
+          this.#source = null;
+        }
+        this.#scheduleReconnect();
+      } else {
+        this.#setStatus("connecting");
+      }
     };
 
     for (const evtName of SSE_EVENTS) {
       es.addEventListener(evtName, (evt) => {
+        const handlers = this.#listeners.get(evtName);
+        if (!handlers || handlers.size === 0) return;
         let parsed = null;
         try {
           parsed = JSON.parse(evt.data);
         } catch {
           parsed = evt.data;
         }
-        const handlers = this.#listeners.get(evtName);
-        if (!handlers) return;
         for (const fn of [...handlers]) {
           try {
             fn(parsed);
@@ -242,6 +314,23 @@ class SseClient {
         }
       });
     }
+  }
+
+  close() {
+    this.#closed = true;
+    if (this.#reconnectTimer) {
+      clearTimeout(this.#reconnectTimer);
+      this.#reconnectTimer = null;
+    }
+    if (this.#source) {
+      try {
+        this.#source.close();
+      } catch {
+        // ignore
+      }
+      this.#source = null;
+    }
+    this.#setStatus("disconnected");
   }
 
   on(eventName, fn) {

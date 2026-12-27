@@ -19,6 +19,26 @@ import {
 } from "./topics.js";
 import { VirtualGateway } from "../virtual/VirtualGateway.js";
 
+function shallowEqualAttrs(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    const va = a[k];
+    const vb = b[k];
+    if (va !== vb) {
+      if (va && vb && typeof va === "object" && typeof vb === "object") {
+        if (JSON.stringify(va) !== JSON.stringify(vb)) return false;
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /**
  * Live Node.js <-> MQTT Bridge connecting Aedes/external MQTT broker, Prisma/SQLite,
  * VirtualGateway instances, SSE hub, and Scenario #11 closed-loop automation.
@@ -36,8 +56,12 @@ export function createMqttBridge({
   const pendingAcks = new Map();
   const pendingScans = new Map();
   const virtualGateways = new Map();
-  const dioramaStates = new Map(); // dioramaId -> { mode: "autonomous"|"manual", memory: {}, lcdPage: 0, manualOverrides: Set }
+  const dioramaStates = new Map(); // dioramaId -> { mode: "autonomous"|"manual", memory: {}, lcdPage: 0, manualOverrides: Set, lastRuleBranches: Map }
   const lastSampleTsByDevice = new Map();
+  const lastGatewaySeenUpdateMs = new Map();
+  const lastAutoLcdSent = new Map(); // macAddress -> { linesKey, ts }
+  const lastAutoCmdSent = new Map(); // `${macAddress}:${portIndex}` -> { desired, ts }
+  let telemetrySnapshotListener = null;
 
   let client = null;
   let readyPromise = null;
@@ -55,28 +79,46 @@ export function createMqttBridge({
   function connect() {
     if (readyPromise) return readyPromise;
     readyPromise = new Promise((resolve, reject) => {
-      client = mqtt.connect(brokerUrl, {
+      const nextClient = mqtt.connect(brokerUrl, {
         clientId: `stem-server-${randomUUID().slice(0, 8)}`,
         clean: true,
         reconnectPeriod: 1000
       });
+      client = nextClient;
+      let settled = false;
 
       const onError = (err) => {
-        client.off("connect", onConnect);
-        reject(err);
+        if (!settled) {
+          settled = true;
+          readyPromise = null;
+          nextClient.off("connect", onConnect);
+          reject(err);
+          return;
+        }
+        // Keep persistent error listener attached post-connect so transient socket errors never crash the process
+        logEvent("warn", `MQTT client error: ${err?.message || "unknown"}`).catch(() => {});
       };
 
       const onConnect = () => {
-        client.off("error", onError);
-        client.subscribe("stem/+/up/#", { qos: 1 }, (err) => {
-          if (err) return reject(err);
-          resolve();
+        nextClient.subscribe("stem/+/up/#", { qos: 1 }, (err) => {
+          if (err) {
+            if (!settled) {
+              settled = true;
+              readyPromise = null;
+              reject(err);
+            }
+            return;
+          }
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
         });
       };
 
-      client.once("error", onError);
-      client.on("connect", onConnect);
-      client.on("message", (topic, buf) => {
+      nextClient.on("error", onError);
+      nextClient.on("connect", onConnect);
+      nextClient.on("message", (topic, buf) => {
         handleInboundMessage(topic, buf).catch((err) => {
           logEvent("error", `Inbound MQTT handler error: ${err.message}`, { topic });
         });
@@ -259,6 +301,7 @@ export function createMqttBridge({
     if (!gateway) return;
 
     const now = new Date();
+    const nowMs = now.getTime();
     const aiVolts = msg.ai ?? [];
     const diBits = msg.di?.bits ?? [];
     const doBits = msg.do?.bits ?? [];
@@ -266,10 +309,14 @@ export function createMqttBridge({
     const onewire = msg.bus?.onewire ?? null;
     const lcdLines = msg.bus?.i2c?.["0x27"]?.lines ?? null;
 
-    await prisma.gateway.update({
-      where: { id: gateway.id },
-      data: { online: true, lastSeenAt: now }
-    });
+    const lastSeenUpdate = lastGatewaySeenUpdateMs.get(gateway.id) ?? 0;
+    if (!gateway.online || nowMs - lastSeenUpdate >= 5000) {
+      lastGatewaySeenUpdateMs.set(gateway.id, nowMs);
+      await prisma.gateway.update({
+        where: { id: gateway.id },
+        data: { online: true, lastSeenAt: now }
+      });
+    }
 
     // Calibrate CO2 first so PM2.5 AQI rating is accurate
     const co2Dev = gateway.devices.find((d) => d.deviceType === "CO2_SENSOR");
@@ -287,10 +334,11 @@ export function createMqttBridge({
     let latestTemp = 27.8;
     let latestHum = 64.0;
     const doPortByDeviceType = new Map();
+    const pendingSamples = [];
 
     for (const dev of gateway.devices) {
       let nextAttrs = { ...(dev.attributes ?? {}) };
-      let changed = false;
+      let hasReading = false;
 
       if (dev.deviceType === "DUST_PM25") {
         const aiPort = dev.ports.find((p) => p.portKind === "AI");
@@ -301,7 +349,7 @@ export function createMqttBridge({
             currentAttrs: nextAttrs
           });
           latestPm25 = nextAttrs.value;
-          changed = true;
+          hasReading = true;
         }
       } else if (dev.deviceType === "CO2_SENSOR") {
         const aiPort = dev.ports.find((p) => p.portKind === "AI");
@@ -311,7 +359,7 @@ export function createMqttBridge({
             currentAttrs: nextAttrs
           });
           latestCo2 = nextAttrs.value;
-          changed = true;
+          hasReading = true;
         }
       } else if (dev.deviceType === "TEMP_HUMIDITY") {
         const aiPort = dev.ports.find((p) => p.portKind === "AI");
@@ -323,19 +371,19 @@ export function createMqttBridge({
         });
         latestTemp = nextAttrs.temp;
         latestHum = nextAttrs.humidity;
-        changed = true;
+        hasReading = true;
       } else if (dev.deviceType === "BUTTON") {
         const diPort = dev.ports.find((p) => p.portKind === "DI");
         if (diPort && diBits[diPort.portIndex - 1] !== undefined) {
           nextAttrs.status = Boolean(diBits[diPort.portIndex - 1]);
-          changed = true;
+          hasReading = true;
         }
       } else if (dev.deviceType === "LCD_1602") {
         if (Array.isArray(lcdLines) && lcdLines.length >= 2) {
           nextAttrs.status = true;
           nextAttrs.line1 = String(lcdLines[0]).slice(0, 16);
           nextAttrs.line2 = String(lcdLines[1]).slice(0, 16);
-          changed = true;
+          hasReading = true;
         }
       } else if (dev.kind === "ACTUATOR") {
         const doPort = dev.ports.find((p) => p.portKind === "DO");
@@ -344,47 +392,52 @@ export function createMqttBridge({
           doPortByDeviceType.set(dev.deviceType, { dev, portIndex: doPort.portIndex });
           if (doBits[doPort.portIndex - 1] !== undefined) {
             nextAttrs.status = Boolean(doBits[doPort.portIndex - 1]);
-            changed = true;
+            hasReading = true;
           }
         } else if (pwmPort && pwmVals[pwmPort.portIndex - 1] !== undefined) {
           const val = Number(pwmVals[pwmPort.portIndex - 1]);
           nextAttrs.status = val > 0;
           if (dev.deviceType === "LIGHT") nextAttrs.brightness = val;
           else if (dev.deviceType === "FAN") nextAttrs.maxSpeed = val;
-          changed = true;
+          hasReading = true;
         }
       }
 
-      if (changed) {
-        await prisma.device.update({
-          where: { id: dev.id },
-          data: { attributes: nextAttrs, lastActive: now }
-        });
+      if (hasReading) {
+        const attrsDiffer = !shallowEqualAttrs(dev.attributes ?? {}, nextAttrs);
+        if (attrsDiffer) {
+          await prisma.device.update({
+            where: { id: dev.id },
+            data: { attributes: nextAttrs, lastActive: now }
+          });
 
-        sseHub?.emit("device.updated", {
-          id: dev.id,
-          attributes: nextAttrs,
-          lastActive: now.toISOString()
-        });
+          sseHub?.emit("device.updated", {
+            id: dev.id,
+            attributes: nextAttrs,
+            lastActive: now.toISOString()
+          });
+        }
 
-        // Down-sample TelemetrySample (at most once per 5s per sensor, or always for sensors if new sample window)
+        // Down-sample TelemetrySample (at most once per 5s per sensor), batched via createMany
         if (dev.kind === "SENSOR") {
           const prevTs = lastSampleTsByDevice.get(dev.id) ?? 0;
-          if (now.getTime() - prevTs >= 5000) {
-            lastSampleTsByDevice.set(dev.id, now.getTime());
+          if (nowMs - prevTs >= 5000) {
+            lastSampleTsByDevice.set(dev.id, nowMs);
             const val = nextAttrs.value ?? nextAttrs.temp ?? (nextAttrs.status ? 1 : 0);
-            await prisma.telemetrySample.create({
-              data: {
-                deviceId: dev.id,
-                ts: now,
-                attrKey: nextAttrs.temp !== undefined ? "temp" : nextAttrs.value !== undefined ? "value" : "status",
-                numValue: typeof val === "number" ? val : 0,
-                strValue: String(val)
-              }
+            pendingSamples.push({
+              deviceId: dev.id,
+              ts: now,
+              attrKey: nextAttrs.temp !== undefined ? "temp" : nextAttrs.value !== undefined ? "value" : "status",
+              numValue: typeof val === "number" ? val : 0,
+              strValue: String(val)
             });
           }
         }
       }
+    }
+
+    if (pendingSamples.length > 0) {
+      await prisma.telemetrySample.createMany({ data: pendingSamples });
     }
 
     const aqi = computeAqi(latestPm25, latestCo2);
@@ -401,6 +454,27 @@ export function createMqttBridge({
       do: doBits
     });
 
+    if (typeof telemetrySnapshotListener === "function") {
+      try {
+        const fanEntry = doPortByDeviceType.get("FAN");
+        const ledEntry = doPortByDeviceType.get("LED");
+        const buzEntry = doPortByDeviceType.get("BUZZER");
+        telemetrySnapshotListener({
+          macAddress,
+          pm25: latestPm25,
+          co2: latestCo2,
+          temp: latestTemp,
+          humidity: latestHum,
+          fan: fanEntry ? Boolean(doBits[fanEntry.portIndex - 1]) : Boolean(doBits[0]),
+          led: ledEntry ? Boolean(doBits[ledEntry.portIndex - 1]) : Boolean(doBits[1]),
+          buzzer: buzEntry ? Boolean(doBits[buzEntry.portIndex - 1]) : Boolean(doBits[2]),
+          lcd: Array.isArray(lcdLines) ? lcdLines : ["Tram Quan Trac", `PM:${Math.round(latestPm25)} CO2:${Math.round(latestCo2)}`]
+        });
+      } catch {
+        // keep telemetry bridge resilient
+      }
+    }
+
     // Closed-loop Scenario #11 rule evaluation -> dispatch real MQTT down/cmd to DO1..DO3 & LCD
     const diorama = gateway.diorama;
     if (diorama?.scenario?.rules) {
@@ -408,9 +482,11 @@ export function createMqttBridge({
         mode: "autonomous",
         memory: {},
         lcdPage: 0,
-        manualOverrides: new Set()
+        manualOverrides: new Set(),
+        lastRuleBranches: new Map()
       };
       if (!dState.manualOverrides) dState.manualOverrides = new Set();
+      if (!dState.lastRuleBranches) dState.lastRuleBranches = new Map();
       dioramaStates.set(diorama.id, dState);
 
       if (dState.mode === "autonomous") {
@@ -432,6 +508,12 @@ export function createMqttBridge({
           const currentHwBit = Boolean(doBits[entry.portIndex - 1]);
           const desired = Boolean(targetAttrs.status);
           if (desired !== currentHwBit) {
+            const cmdKey = `${macAddress}:${entry.portIndex}`;
+            const prevCmd = lastAutoCmdSent.get(cmdKey);
+            if (prevCmd && prevCmd.desired === desired && nowMs - prevCmd.ts < 300) {
+              continue;
+            }
+            lastAutoCmdSent.set(cmdKey, { desired, ts: nowMs });
             const cid = `auto_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
             await prisma.commandLog.create({
               data: {
@@ -470,7 +552,13 @@ export function createMqttBridge({
           });
           const cur0 = lcdLines?.[0] ?? "";
           const cur1 = lcdLines?.[1] ?? "";
-          if (desiredLines[0] !== cur0 || desiredLines[1] !== cur1) {
+          const linesKey = `${desiredLines[0]}\n${desiredLines[1]}`;
+          const prevLcd = lastAutoLcdSent.get(macAddress);
+          if (
+            (desiredLines[0] !== cur0 || desiredLines[1] !== cur1) &&
+            (!prevLcd || prevLcd.linesKey !== linesKey || nowMs - prevLcd.ts >= 400)
+          ) {
+            lastAutoLcdSent.set(macAddress, { linesKey, ts: nowMs });
             const cid = `autolcd_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
             client.publish(
               topicDownCmd(macAddress),
@@ -488,7 +576,9 @@ export function createMqttBridge({
         }
 
         for (const f of evalRes.firedRules) {
-          if (f.branch === "then") {
+          const prevBranch = dState.lastRuleBranches.get(f.id);
+          dState.lastRuleBranches.set(f.id, f.branch);
+          if (f.branch === "then" && prevBranch !== "then") {
             sseHub?.emit("scenario.event", { dioramaId: diorama.id, ruleId: f.id, fired: f.branch });
           }
         }
@@ -499,6 +589,15 @@ export function createMqttBridge({
   async function probeGateway(macAddress) {
     await connect();
     const cid = `scn_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+
+    const prevScan = pendingScans.get(macAddress);
+    if (prevScan) {
+      clearTimeout(prevScan.timer);
+      pendingScans.delete(macAddress);
+      prevScan.reject(
+        new AppError(409, "SCAN_SUPERSEDED", `Yêu cầu quét ${macAddress} đã bị thay thế bởi yêu cầu mới hơn.`)
+      );
+    }
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -577,6 +676,9 @@ export function createMqttBridge({
 
   async function sendCommand({ gateway, device, commandLog, op, target, value }) {
     await connect();
+    if (op === "lcd" && gateway?.macAddress) {
+      lastAutoLcdSent.delete(gateway.macAddress);
+    }
     if (device?.kind === "ACTUATOR" && gateway?.dioramaId) {
       const dState = dioramaStates.get(gateway.dioramaId) ?? {
         mode: "autonomous",
@@ -639,10 +741,11 @@ export function createMqttBridge({
     if (gateway?.dioramaId && hasSensorChange) {
       dioramaStates.get(gateway.dioramaId)?.manualOverrides?.clear();
     }
+    const qos = inject?.dragging === true ? 0 : 1;
     client.publish(
       topicDownSim(gateway.macAddress),
       JSON.stringify({ v: 1, ts: Date.now(), inject }),
-      { qos: 1 }
+      { qos }
     );
   }
 
@@ -719,14 +822,17 @@ export function createMqttBridge({
     const existing = dioramaStates.get(dioramaId) ?? {
       memory: {},
       lcdPage: 0,
-      manualOverrides: new Set()
+      manualOverrides: new Set(),
+      lastRuleBranches: new Map()
     };
     existing.manualOverrides?.clear();
+    existing.lastRuleBranches?.clear();
     dioramaStates.set(dioramaId, {
       ...existing,
       scenarioId,
       mode,
-      manualOverrides: existing.manualOverrides ?? new Set()
+      manualOverrides: existing.manualOverrides ?? new Set(),
+      lastRuleBranches: existing.lastRuleBranches ?? new Map()
     });
   }
 
@@ -743,6 +849,9 @@ export function createMqttBridge({
     for (const { timer } of pendingScans.values()) clearTimeout(timer);
     pendingAcks.clear();
     pendingScans.clear();
+    lastGatewaySeenUpdateMs.clear();
+    lastAutoLcdSent.clear();
+    lastAutoCmdSent.clear();
 
     for (const vesp of virtualGateways.values()) {
       await vesp.close();
@@ -772,6 +881,9 @@ export function createMqttBridge({
     clearPort,
     sendCommand,
     sendStimulus,
+    setTelemetrySnapshotListener: (fn) => {
+      telemetrySnapshotListener = typeof fn === "function" ? fn : null;
+    },
     getHealth,
     close
   };

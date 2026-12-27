@@ -101,6 +101,7 @@ export class LiveMqttRun {
     this.onSerial = onSerial;
     this.onError = onError;
     this.unsubs = [];
+    this.stopped = false;
     this.allowedGatewayIds = new Set();
     this.allowedDeviceIds = new Set();
     this.startTs = Date.now();
@@ -121,14 +122,19 @@ export class LiveMqttRun {
       this.onError?.("Chưa có sa bàn gắn với kịch bản để chạy trực tiếp MQTT.");
       return;
     }
+    this.stop();
+    this.stopped = false;
     this.startTs = Date.now();
 
     try {
       await dioramasApi.patch(this.dioramaId, { lcdGreeting });
+      if (this.stopped) return;
       if (this.scenarioId) {
         await dioramasApi.activateScenario(this.dioramaId, this.scenarioId, "autonomous");
+        if (this.stopped) return;
       }
       const view = await dioramasApi.getView(this.dioramaId);
+      if (this.stopped) return;
       this.allowedGatewayIds = new Set([
         ...(view.gatewayIds || []),
         ...(view.devices || []).map((d) => d.gatewayId).filter(Boolean)
@@ -137,11 +143,16 @@ export class LiveMqttRun {
       this.#syncFromDevices(view.devices || []);
       this.#emitCurrentFrame();
     } catch (err) {
-      this.onError?.(err.message || "Không kết nối được Sa bàn MQTT.");
+      if (!this.stopped) {
+        this.onError?.(err.message || "Không kết nối được Sa bàn MQTT.");
+      }
       return;
     }
 
+    if (this.stopped) return;
+
     const unsubTel = sseClient.on("telemetry", (p) => {
+      if (this.stopped) return;
       if (p?.gatewayId && this.allowedGatewayIds.size > 0 && !this.allowedGatewayIds.has(p.gatewayId)) {
         return;
       }
@@ -162,6 +173,7 @@ export class LiveMqttRun {
     });
 
     const unsubDev = sseClient.on("device.updated", (p) => {
+      if (this.stopped) return;
       if (p?.id && this.allowedDeviceIds.size > 0 && !this.allowedDeviceIds.has(p.id)) {
         return;
       }
@@ -218,6 +230,7 @@ export class LiveMqttRun {
   }
 
   stop() {
+    this.stopped = true;
     for (const u of this.unsubs) u();
     this.unsubs = [];
   }

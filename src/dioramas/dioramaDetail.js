@@ -46,8 +46,17 @@ export function renderDioramaDetail(container, { params }) {
   let loading = true;
   let shellMounted = false;
   let disposed = false;
+  let devicesRafId = null;
 
-  const toggleCtrl = createToggleController({ onUpdate: renderDevicesSection });
+  function scheduleDevicesRender() {
+    if (disposed || devicesRafId != null) return;
+    devicesRafId = requestAnimationFrame(() => {
+      devicesRafId = null;
+      if (!disposed) renderDevicesSection();
+    });
+  }
+
+  const toggleCtrl = createToggleController({ onUpdate: scheduleDevicesRender });
 
   function findDeviceById(deviceId) {
     for (const gw of diorama?.gateways || []) {
@@ -424,7 +433,7 @@ export function renderDioramaDetail(container, { params }) {
     if (payload.attributeMapping) dev.attributeMapping = payload.attributeMapping;
     if (payload.lastActive) dev.lastActive = payload.lastActive;
     toggleCtrl.handleDeviceUpdated(payload);
-    renderDevicesSection();
+    scheduleDevicesRender();
   });
 
   const unsubCmd = sseClient.on("command.updated", (payload) => {
@@ -448,6 +457,10 @@ export function renderDioramaDetail(container, { params }) {
 
   return () => {
     disposed = true;
+    if (devicesRafId != null) {
+      cancelAnimationFrame(devicesRafId);
+      devicesRafId = null;
+    }
     toggleCtrl.dispose();
     container.removeEventListener("click", onClick);
     container.removeEventListener("submit", onSubmit);
