@@ -205,157 +205,194 @@ export function validateTopicString(topic) {
   return cleaned;
 }
 
+const RESERVED_PORT_KEYS = new Set(["port", "name", "topic", "key"]);
+
 export function validateKeyString(key) {
   const cleaned = String(key ?? "").trim();
-  if (!cleaned || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(cleaned)) {
+  if (!cleaned || cleaned.length > 40 || !/^[A-Za-z0-9_.-]+$/.test(cleaned)) {
     throw new AppError(
       400,
       "INVALID_KEY",
-      "Key JSON chỉ được gồm chữ cái, chữ số và dấu gạch dưới (VD: status, value, string)."
+      "Key JSON chỉ được gồm chữ cái, chữ số và ký tự '_', '-', '.' (tối đa 40 ký tự, không chứa khoảng trắng)."
+    );
+  }
+  if (RESERVED_PORT_KEYS.has(cleaned)) {
+    throw new AppError(
+      400,
+      "INVALID_KEY",
+      "Key JSON không được trùng tên trường hệ thống (port, name, topic, key)."
     );
   }
   return cleaned;
 }
 
 /**
- * Compact merged batch payload for all 8 ports (1 MQTT message instead of 8+1).
+ * Build single-port status payload matching Web mẹ spec: { [key]: value }.
  */
-export function buildBatchStatePayload(ports) {
-  const p = {};
+export function buildPortStatePayload(row, overrideValue = undefined) {
+  const val = overrideValue !== undefined ? overrideValue : row.sampleValue;
+  return { [row.key]: val };
+}
+
+/**
+ * Build flat scan response matching Web mẹ spec (IOT STEM.xlsx C52):
+ * { "port_1": "...", "port_2": "...", ..., "port_8": "..." }
+ */
+export function buildScanResponse(ports) {
+  const out = {};
   for (const row of ports) {
-    p[String(row.port)] = row.sampleValue;
+    out[`port_${row.port}`] = row.name;
   }
-  return { p };
+  return out;
 }
 
 /**
- * Compact tuple array for port configuration sync (saves ~55% RAM vs verbose object arrays).
- * Format per entry: [port, name, topic, key]
+ * Build single-channel object or 8-channel merged array on stem/device/{id}/infor:
+ * - port 1..8 -> { port, name, topic, key, [key]: sampleValue }
+ * - port 0    -> [ { port, name, topic, key, [key]: sampleValue }, ... ]
  */
-export function buildCompactPortTuples(ports) {
-  return ports.map((row) => [row.port, row.name, row.topic, row.key]);
+export function buildInforPayload(ports, portFilter = 0) {
+  const pNum = Number(portFilter) || 0;
+  const toEntry = (row) => ({
+    port: row.port,
+    name: row.name,
+    topic: row.topic,
+    key: row.key,
+    [row.key]: row.sampleValue
+  });
+  if (pNum >= 1 && pNum <= 8) {
+    const found = ports.find((r) => r.port === pNum);
+    return found ? toEntry(found) : null;
+  }
+  return ports.map(toEntry);
 }
 
 /**
- * Real-Device 3-Group MQTT Protocol Spec (STT 1–3) — zero simulation packets, zero redundant keys.
+ * Web mẹ Protocol Spec — gộp toàn bộ 8 kênh vào 1 gói duy nhất trên stem/device/{id}/infor mỗi 10s.
  */
 export function buildRealDeviceFlows(cfg) {
   const gw = cfg.gatewayId || "STEM-ENV-01";
-  const batchPayload = buildBatchStatePayload(cfg.ports);
-  const batchBytes = Buffer.byteLength(JSON.stringify(batchPayload), "utf8");
+  const p1 = cfg.ports[0];
   const lwtOnline = { status: "online" };
   const lwtOffline = { status: "offline" };
-  const setBatchPayload = {
-    cid: "c1",
-    p: {
-      1: 1,
-      5: 1,
-      8: 1,
-      2: cfg.ports.find((x) => x.port === 2)?.sampleValue ?? "PM:215 CO2:2979\nT:28.5C H:62 XAU"
-    }
-  };
-  const ackOkPayload = { cid: "c1", ok: 1 };
-  const inforReqPayload = { cid: "i1", port: 0 };
-  const inforResPayload = {
-    cid: "i1",
-    ver: cfg.cfgVer,
-    ports: buildCompactPortTuples(cfg.ports)
-  };
-  const cfgSetPayload = {
-    cid: "k1",
-    intervalS: cfg.runtime?.intervalS ?? 10,
-    ports: [[cfg.ports[0].port, cfg.ports[0].name, cfg.ports[0].topic, cfg.ports[0].key]]
-  };
-  const cfgAckPayload = { cid: "k1", ok: 1, ver: Number(cfg.cfgVer || 4) + 1 };
+  const setPayload = { port: 1, Status: 1 };
+  const cfgReqPayload = { port: p1.port, topic: p1.topic, key: p1.key };
+  const cfgOkPayload = { status: "OK!" };
+  const scanResPayload = buildScanResponse(cfg.ports);
+  const inforOnePayload = buildInforPayload(cfg.ports, 1);
+  const inforAllPayload = buildInforPayload(cfg.ports, 0);
 
   return [
     {
       stt: 1,
-      group: "Nhóm 1 — Trạng thái & Kết nối thiết bị",
-      direction: "ESP32 → MW",
-      summary:
-        "Gộp toàn bộ 8 kênh vào 1 gói JSON duy nhất mỗi chu kỳ thay vì 8–9 gói rời, tránh nghẽn hàng chờ Queue của MW. Cắt bỏ các trường trùng lặp (v, src, up, rssi, ai[], di[], do[]).",
+      group: "1. Cập nhật trạng thái gộp toàn trạm (8 kênh trong 1 bản tin, mỗi 10s)",
+      direction: "ESP32 → Web mẹ",
+      summary: "Gộp đủ 8 kênh (port, name, topic, key + giá trị theo key động) vào 1 bản tin JSON duy nhất trên stem/device/{id}/infor mỗi 10s và ngay khi chấp hành đổi trạng thái.",
       messages: [
         {
-          label: "1A. Bản tin trạng thái gộp toàn trạm (Batch State)",
-          topic: `stem/device/${gw}/state`,
-          direction: "ESP32 → MW",
+          label: "1A. Bản tin trạng thái gộp 8 Kênh (1 gói duy nhất)",
+          topic: `stem/device/${gw}/infor`,
+          direction: "ESP32 → Web mẹ",
           qos: 0,
           retain: false,
-          payload: batchPayload,
-          bytes: batchBytes,
-          note: "1 gói duy nhất chứa đủ 8 Port (p[\"1\"..\"8\"]) — giảm 89% số gói vào Queue MW."
-        },
-        {
-          label: "1B. Trạng thái trực tuyến / LWT mất kết nối",
-          topic: `stem/device/${gw}/notif`,
-          direction: "ESP32 / Broker (LWT) → MW",
-          qos: 1,
-          retain: true,
-          payload: lwtOnline,
-          altPayload: lwtOffline,
-          bytes: Buffer.byteLength(JSON.stringify(lwtOnline), "utf8"),
-          note: "Cắt bỏ trường thừa (online, fw, rssi, ts). Broker tự phát status:offline khi mạch mất nguồn/Wi-Fi."
+          payload: inforAllPayload,
+          bytes: Buffer.byteLength(JSON.stringify(inforAllPayload), "utf8"),
+          note: "Đẩy tự động mỗi 10s (intervalS) 1 gói duy nhất thay vì 8 gói rời; mỗi kênh mang đúng key động do người dùng cấu hình."
         }
       ]
     },
     {
       stt: 2,
-      group: "Nhóm 2 — Điều khiển thiết bị & Phản hồi ACK",
-      direction: "MW → ESP32 → MW",
-      summary:
-        "Cho phép gộp điều khiển 1 hoặc nhiều Port (Quạt, Đèn, Còi, LCD) trong cùng 1 gói lệnh và trả ACK tối giản 19 B (chỉ giữ cid & ok).",
+      group: "2. Lệnh điều khiển theo Port",
+      direction: "Web mẹ → ESP32",
+      summary: "Web mẹ gửi lệnh điều khiển tới stem/gateway/{id}/set; thiết bị thực thi và cập nhật lại topic trạng thái của Port đó.",
       messages: [
         {
-          label: "2A. Lệnh điều khiển gộp theo Port",
+          label: "2A. Lệnh điều khiển Port",
           topic: `stem/gateway/${gw}/set`,
-          direction: "MW → ESP32",
+          direction: "Web mẹ → ESP32",
           qos: 1,
           retain: false,
-          payload: setBatchPayload,
-          bytes: Buffer.byteLength(JSON.stringify(setBatchPayload), "utf8"),
-          note: "Gộp nhiều lệnh vào trường p:{port:val} (vẫn tương thích lệnh đơn {cid,port,status}). Bỏ src/v/ts thừa."
-        },
-        {
-          label: "2B. Phản hồi thực thi (ACK gọn)",
-          topic: `stem/device/${gw}/ack`,
-          direction: "ESP32 → MW",
-          qos: 1,
-          retain: false,
-          payload: ackOkPayload,
-          bytes: Buffer.byteLength(JSON.stringify(ackOkPayload), "utf8"),
-          note: "Thành công: {cid, ok:1} (19 B). Lỗi: {cid, ok:0, err:\"...\"}. Bỏ cặp trùng status:\"OK\" + ok:true."
+          payload: setPayload,
+          bytes: Buffer.byteLength(JSON.stringify(setPayload), "utf8"),
+          note: "Hỗ trợ cả {\"port\":1,\"Status\":1}, {\"port\":1,\"status\":1} và key cấu hình riêng của Port (VD: string cho LCD)."
         }
       ]
     },
     {
       stt: 3,
-      group: "Nhóm 3 — Cấu hình & Đồng bộ bảng Port 2 chiều",
-      direction: "MW ↔ ESP32",
-      summary:
-        "Gộp luồng scan + infor thành 1 yêu cầu duy nhất dạng mảng tuple [port, name, topic, key], tiết kiệm ~58% RAM; cho phép cập nhật gộp nhiều Port + chu kỳ gửi trong 1 gói.",
+      group: "3. Cấu hình thiết bị & Phản hồi cấu hình",
+      direction: "Web mẹ ↔ ESP32",
+      summary: "Cấu hình Topic/Key theo Port 1–8 và trả phản hồi JSON {\"status\":\"OK!\"} hoặc {\"status\":\"ERROR\"}.",
       messages: [
         {
-          label: "3A. Yêu cầu & Phản hồi đồng bộ bảng Port (Gộp scan + infor)",
-          topic: `stem/gateway/${gw}/infor  →  stem/device/${gw}/infor`,
-          direction: "MW ↔ ESP32",
-          qos: 1,
-          retain: false,
-          requestPayload: inforReqPayload,
-          payload: inforResPayload,
-          bytes: Buffer.byteLength(JSON.stringify(inforResPayload), "utf8"),
-          note: "port:0 lấy đủ 8 kênh, 1..8 lấy 1 kênh. Dạng tuple gọn giúp giảm từ ~917 B (scan+infor cũ) xuống ~380 B."
-        },
-        {
-          label: "3B. Ghi cấu hình gộp (Port + Runtime) & ACK",
+          label: "3A. Cấu hình Port & Phản hồi",
           topic: `stem/gateway/${gw}/config  →  stem/device/${gw}/config`,
-          direction: "MW ↔ ESP32",
+          direction: "Web mẹ ↔ ESP32",
           qos: 1,
           retain: false,
-          requestPayload: cfgSetPayload,
-          payload: cfgAckPayload,
-          bytes: Buffer.byteLength(JSON.stringify(cfgAckPayload), "utf8"),
-          note: "Gộp cấu hình nhiều Port và chu kỳ gửi (intervalS) vào 1 bản tin, bỏ trường v/src/scope thừa."
+          requestPayload: cfgReqPayload,
+          payload: cfgOkPayload,
+          bytes: Buffer.byteLength(JSON.stringify(cfgOkPayload), "utf8"),
+          note: "Hợp lệ (Port 1–8, không trùng Topic+Key): {\"status\":\"OK!\"}. Lỗi: {\"status\":\"ERROR\"}."
+        }
+      ]
+    },
+    {
+      stt: 4,
+      group: "4. Quét tên các kênh (scan)",
+      direction: "Web mẹ ↔ ESP32",
+      summary: "Web mẹ gửi {} lên stem/gateway/{id}/scan và nhận bảng tên port_1..port_8 trên stem/device/{id}/scan.",
+      messages: [
+        {
+          label: "4A. Yêu cầu & Phản hồi scan",
+          topic: `stem/gateway/${gw}/scan  →  stem/device/${gw}/scan`,
+          direction: "Web mẹ ↔ ESP32",
+          qos: 1,
+          retain: false,
+          requestPayload: {},
+          payload: scanResPayload,
+          bytes: Buffer.byteLength(JSON.stringify(scanResPayload), "utf8"),
+          note: "Trả JSON phẳng gồm đủ 8 key port_1..port_8 theo tên kênh hiện tại."
+        }
+      ]
+    },
+    {
+      stt: 5,
+      group: "5. Hỏi thông tin cấu hình chi tiết (infor)",
+      direction: "Web mẹ ↔ ESP32",
+      summary: "port:1..8 trả object phẳng 1 kênh; port:0 trả mảng JSON đầy đủ 8 kênh (port, name, topic, key).",
+      messages: [
+        {
+          label: "5A. Yêu cầu & Phản hồi infor",
+          topic: `stem/gateway/${gw}/infor  →  stem/device/${gw}/infor`,
+          direction: "Web mẹ ↔ ESP32",
+          qos: 1,
+          retain: false,
+          requestPayload: { port: 0 },
+          payload: inforAllPayload,
+          singlePayload: inforOnePayload,
+          bytes: Buffer.byteLength(JSON.stringify(inforAllPayload), "utf8"),
+          note: "port:1 trả {\"port\":1,\"name\":\"...\",\"topic\":\"...\",\"key\":\"...\"}. port:0 trả mảng 8 object."
+        }
+      ]
+    },
+    {
+      stt: 6,
+      group: "6. Trạng thái trực tuyến & LWT (notif)",
+      direction: "ESP32 / Broker → Web mẹ",
+      summary: "Retain = 1 báo {\"status\":\"online\"} khi kết nối và Broker tự phát {\"status\":\"offline\"} khi mất kết nối.",
+      messages: [
+        {
+          label: "6A. Bản tin Online / LWT Offline",
+          topic: `stem/device/${gw}/notif`,
+          direction: "ESP32 / Broker → Web mẹ",
+          qos: 1,
+          retain: true,
+          payload: lwtOnline,
+          altPayload: lwtOffline,
+          bytes: Buffer.byteLength(JSON.stringify(lwtOnline), "utf8"),
+          note: "Retain = 1, QoS 1 — khớp 100% chuẩn Web mẹ."
         }
       ]
     }
@@ -378,11 +415,54 @@ export function createCompanyAdapter({
   let pendingClient = null;
   let reconnectGeneration = 0;
   let brokerError = null;
-  let lastBatchPublishedAt = 0;
-  let lastSetDeltaAt = 0;
-  let lastPublishedStateJson = "";
+  let lastPeriodicPublishAt = 0;
+  let lastSetPublishAt = 0;
+  let periodicTimer = null;
+  let lastPublishedMergedJson = "";
   const recentMessages = [];
   const seenCids = new Map(); // 60s Loop Guard dedup (bounded max 500)
+
+  function stopPeriodicTimer() {
+    if (periodicTimer) {
+      clearInterval(periodicTimer);
+      periodicTimer = null;
+    }
+  }
+
+  function publishAllPortsMerged({ reason = "periodic", qos = 0 } = {}) {
+    if (!client || !client.connected) return null;
+    lastPeriodicPublishAt = Date.now();
+    const intervalS = Math.max(1, Number(config.runtime?.intervalS || 10));
+    const mergedPayload = buildInforPayload(config.ports, 0);
+    lastPublishedMergedJson = JSON.stringify(mergedPayload);
+    return publishMqtt(`stem/device/${config.gatewayId}/infor`, mergedPayload, {
+      qos,
+      retain: false,
+      group: 1,
+      direction: "ESP32 → Web mẹ",
+      note:
+        reason === "periodic"
+          ? `Đẩy gộp định kỳ ${intervalS}s · đủ 8 kênh trong 1 bản tin`
+          : reason === "set"
+            ? "Đẩy gộp 8 kênh ngay sau lệnh điều khiển /set"
+            : reason === "config"
+              ? "Đẩy gộp 8 kênh ngay sau khi cập nhật Topic/Key"
+              : "Đẩy gộp 8 kênh trạng thái toàn trạm"
+    });
+  }
+
+  function startPeriodicTimer() {
+    stopPeriodicTimer();
+    const intervalMs = Math.max(1000, Number(config.runtime?.intervalS || 10) * 1000);
+    periodicTimer = setInterval(() => {
+      try {
+        publishAllPortsMerged({ reason: "periodic", qos: 0 });
+      } catch {
+        // keep periodic publisher resilient
+      }
+    }, intervalMs);
+    periodicTimer.unref?.();
+  }
 
   function normalizeLoadedConfig(raw) {
     const def = buildDefaultMiddlewareConfig(defaultLocalUrl);
@@ -576,8 +656,6 @@ export function createCompanyAdapter({
   }
 
   function getConfigSnapshot() {
-    const batchPayload = buildBatchStatePayload(config.ports);
-    const batchBytes = Buffer.byteLength(JSON.stringify(batchPayload), "utf8");
     return {
       gatewayId: config.gatewayId,
       cfgVer: config.cfgVer,
@@ -589,8 +667,6 @@ export function createCompanyAdapter({
         calib: { ...config.runtime.calib }
       },
       ports: config.ports.map((p) => ({ ...p })),
-      batchPayload,
-      batchBytes,
       protocolFlows: buildRealDeviceFlows(config),
       physicalPortOptions: PHYSICAL_PORT_OPTIONS,
       recentMessages: recentMessages.slice(0, 25),
@@ -599,7 +675,7 @@ export function createCompanyAdapter({
     };
   }
 
-  function updateSinglePort(portNum, patch, { fromMw = false, cid = null } = {}) {
+  function updateSinglePort(portNum, patch, { fromMw = false } = {}) {
     const p = Number(portNum);
     if (!Number.isInteger(p) || p < 1 || p > 8) {
       throw new AppError(400, "PORT_OUT_OF_RANGE", "Port must be 1..8");
@@ -630,48 +706,36 @@ export function createCompanyAdapter({
       updatedAt: new Date().toISOString(),
       ports: nextPorts
     };
+    lastPublishedMergedJson = "";
     saveToDisk(config);
 
     let published = null;
     if (!fromMw) {
-      // Nhóm 3: Đồng bộ gọn 1 port bằng tuple [port, name, topic, key]
-      published = publishMqtt(
-        `stem/device/${config.gatewayId}/infor`,
-        {
-          cid: cid || `s_${randomUUID().slice(0, 6)}`,
-          ver: config.cfgVer,
-          ports: buildCompactPortTuples([nextRow])
-        },
-        {
-          qos: 1,
-          retain: false,
-          group: 3,
-          direction: "ESP32 → MW",
-          note: `Nhóm 3 · Đồng bộ gọn Port ${nextRow.port} (${nextRow.name})`
-        }
-      );
+      // Đồng bộ gộp 8 kênh kèm giá trị & key mới lên stem/device/{id}/infor
+      published = publishAllPortsMerged({ reason: "config", qos: 1 });
     } else {
       published = publishMqtt(
         `stem/device/${config.gatewayId}/config`,
-        {
-          cid: cid || `k_${randomUUID().slice(0, 6)}`,
-          ok: 1,
-          ver: config.cfgVer
-        },
+        { status: "OK!" },
         {
           qos: 1,
           retain: false,
           group: 3,
-          direction: "ESP32 → MW",
-          note: `Nhóm 3 · ACK cấu hình Port ${nextRow.port}`
+          direction: "ESP32 → Web mẹ",
+          note: `Phản hồi cấu hình Kênh ${nextRow.port}: OK!`
         }
       );
+      if (nextRow.topic !== current.topic || nextRow.key !== current.key || nextRow.name !== current.name) {
+        publishAllPortsMerged({ reason: "config", qos: 0 });
+      }
     }
 
-    return { config: getConfigSnapshot(), published };
+    const snap = getConfigSnapshot();
+    sseHub?.emit?.("middleware.config.updated", snap);
+    return { config: snap, published };
   }
 
-  function updateAllPorts(portsInput, { fromMw = false, cid = null } = {}) {
+  function updateAllPorts(portsInput, { fromMw = false } = {}) {
     if (!Array.isArray(portsInput) || portsInput.length === 0) {
       throw new AppError(400, "INVALID_PORTS", "Danh sách Port cần cập nhật không hợp lệ.");
     }
@@ -700,34 +764,28 @@ export function createCompanyAdapter({
       updatedAt: new Date().toISOString(),
       ports: merged
     };
+    lastPublishedMergedJson = "";
     saveToDisk(config);
 
-    const published = fromMw
-      ? publishMqtt(
-          `stem/device/${config.gatewayId}/config`,
-          { cid: cid || `k_${randomUUID().slice(0, 6)}`, ok: 1, ver: config.cfgVer },
-          { qos: 1, group: 3, direction: "ESP32 → MW", note: "Nhóm 3 · ACK cấu hình gộp từ MW" }
-        )
-      : publishMqtt(
-          `stem/device/${config.gatewayId}/infor`,
-          {
-            cid: `s_${randomUUID().slice(0, 6)}`,
-            ver: config.cfgVer,
-            ports: buildCompactPortTuples(merged)
-          },
-          {
-            qos: 1,
-            retain: false,
-            group: 3,
-            direction: "ESP32 → MW",
-            note: "Nhóm 3 · Đồng bộ gộp 8 Port dạng tuple lên MW"
-          }
-        );
+    let published = null;
+    if (fromMw) {
+      published = publishMqtt(
+        `stem/device/${config.gatewayId}/config`,
+        { status: "OK!" },
+        { qos: 1, group: 3, direction: "ESP32 → Web mẹ", note: "Phản hồi cấu hình: OK!" }
+      );
+      publishAllPortsMerged({ reason: "config", qos: 0 });
+    } else {
+      published = publishAllPortsMerged({ reason: "config", qos: 1 });
+    }
 
-    return { config: getConfigSnapshot(), published };
+    const snap = getConfigSnapshot();
+    sseHub?.emit?.("middleware.config.updated", snap);
+    return { config: snap, published };
   }
 
-  function updateRuntime(patch, { fromMw = false, cid = null } = {}) {
+  function updateRuntime(patch, { fromMw = false } = {}) {
+    const prevInterval = config.runtime.intervalS;
     const nextGwId =
       patch.gatewayId !== undefined
         ? String(patch.gatewayId).trim() || config.gatewayId
@@ -755,42 +813,27 @@ export function createCompanyAdapter({
     };
     saveToDisk(config);
 
-    // Nhóm 3: Nếu nhận từ MW qua MQTT thì trả ACK gọn; nếu lưu từ Web UI thì gửi config gọn
+    if (nextInterval !== prevInterval && client?.connected) {
+      startPeriodicTimer();
+    }
+
     const published = fromMw
       ? publishMqtt(
           `stem/device/${config.gatewayId}/config`,
-          {
-            cid: cid || `r_${randomUUID().slice(0, 6)}`,
-            ok: 1,
-            ver: config.cfgVer
-          },
+          { status: "OK!" },
           {
             qos: 1,
             retain: false,
             group: 3,
-            direction: "ESP32 → MW",
-            note: "Nhóm 3 · ACK cấu hình vận hành từ MW"
+            direction: "ESP32 → Web mẹ",
+            note: "Phản hồi cấu hình vận hành: OK!"
           }
         )
-      : publishMqtt(
-          `stem/gateway/${config.gatewayId}/config`,
-          {
-            cid: `r_${randomUUID().slice(0, 6)}`,
-            ver: config.cfgVer,
-            intervalS: config.runtime.intervalS,
-            lcdGreet: config.runtime.lcdGreet,
-            calib: config.runtime.calib
-          },
-          {
-            qos: 1,
-            retain: false,
-            group: 3,
-            direction: "MW → ESP32",
-            note: "Nhóm 3 · Ghi cấu hình chu kỳ, lời chào LCD & hiệu chuẩn ADC"
-          }
-        );
+      : null;
 
-    return { config: getConfigSnapshot(), published };
+    const snap = getConfigSnapshot();
+    sseHub?.emit?.("middleware.config.updated", snap);
+    return { config: snap, published };
   }
 
   async function updateBroker(patch) {
@@ -824,54 +867,43 @@ export function createCompanyAdapter({
     // Preserve user's configured broker credentials on port-table reset
     def.broker = { ...config.broker };
     config = def;
+    lastPublishedMergedJson = "";
     saveToDisk(config);
     const published = publishMqtt(
       `stem/device/${config.gatewayId}/infor`,
-      {
-        cid: `rst_${randomUUID().slice(0, 6)}`,
-        ver: config.cfgVer,
-        ports: buildCompactPortTuples(config.ports)
-      },
+      buildInforPayload(config.ports, 0),
       {
         qos: 1,
         retain: false,
-        group: 3,
-        direction: "ESP32 → MW",
-        note: "Nhóm 3 · Khôi phục bảng 8 Port mặc định & đồng bộ tuple"
+        group: 5,
+        direction: "ESP32 → Web mẹ",
+        note: "Khôi phục bảng 8 Kênh mặc định & đồng bộ gộp lên Web mẹ"
       }
     );
-    return { config: getConfigSnapshot(), published };
-  }
-
-  function buildInforResponse(portFilter = 0, cid = `i_${randomUUID().slice(0, 6)}`) {
-    const pNum = Number(portFilter) || 0;
-    const list =
-      pNum >= 1 && pNum <= 8
-        ? config.ports.filter((p) => p.port === pNum)
-        : config.ports;
-    return {
-      cid,
-      ver: config.cfgVer,
-      ports: buildCompactPortTuples(list)
-    };
+    const snap = getConfigSnapshot();
+    sseHub?.emit?.("middleware.config.updated", snap);
+    return { config: snap, published };
   }
 
   function runProtocolTest(action, params = {}) {
     const gwId = config.gatewayId;
 
-    // Nhóm 1: Phát bản tin gộp toàn trạm (1 gói duy nhất) + LWT
-    if (action === "state" || action === "batch_state") {
-      const batch = buildBatchStatePayload(config.ports);
-      const published = publishMqtt(`stem/device/${gwId}/state`, batch, {
+    // 1. Cập nhật trạng thái gộp toàn bộ 8 kênh trong 1 gói duy nhất trên stem/device/{id}/infor
+    if (action === "state") {
+      const pNum = Number(params.port ?? 0);
+      const payload = buildInforPayload(config.ports, pNum);
+      if (!payload) throw new AppError(400, "PORT_OUT_OF_RANGE", "Port must be 0..8");
+      const published = publishMqtt(`stem/device/${gwId}/infor`, payload, {
         qos: 0,
         retain: false,
         group: 1,
-        direction: "ESP32 → MW",
-        note: "Nhóm 1 · Bản tin trạng thái gộp 8 Port (1 gói duy nhất, chống nghẽn Queue)"
+        direction: "ESP32 → Web mẹ",
+        note: pNum === 0 ? "Đẩy gộp đủ 8 kênh (1 bản tin duy nhất)" : `Đẩy trạng thái Kênh ${pNum}`
       });
       return { action, response: published };
     }
 
+    // 6. Trạng thái Online / LWT Offline
     if (action === "notif") {
       const status = params.value === "offline" ? "offline" : "online";
       const published = publishMqtt(
@@ -880,95 +912,75 @@ export function createCompanyAdapter({
         {
           qos: 1,
           retain: true,
-          group: 1,
-          direction: "ESP32 → MW",
-          note: `Nhóm 1 · Trạng thái LWT (${status})`
+          group: 6,
+          direction: "ESP32 → Web mẹ",
+          note: `Trạng thái kết nối (${status})`
         }
       );
       return { action, response: published };
     }
 
-    // Nhóm 2: Điều khiển gộp nhiều Port (hoặc 1 Port) + ACK gọn
-    if (action === "set_batch") {
-      const cid = `c_${randomUUID().slice(0, 6)}`;
-      const batchCmd = {
-        cid,
-        p: {
-          1: 1,
-          5: 1,
-          8: 1,
-          2: config.ports.find((x) => x.port === 2)?.sampleValue ?? "PM:215 CO2:2979\nT:28.5C H:62 XAU"
-        }
-      };
-      const reqMsg = publishMqtt(`stem/gateway/${gwId}/set`, batchCmd, {
-        qos: 1,
-        retain: false,
-        group: 2,
-        direction: "MW → ESP32",
-        note: "Nhóm 2 · Gộp điều khiển 4 thiết bị (Quạt + Đèn + Còi + LCD) trong 1 bản tin"
-      });
-      const ackMsg = publishMqtt(
-        `stem/device/${gwId}/ack`,
-        { cid, ok: 1 },
-        {
-          qos: 1,
-          retain: false,
-          group: 2,
-          direction: "ESP32 → MW",
-          note: "Nhóm 2 · ACK gọn (19 B)"
-        }
-      );
-      return { action, request: reqMsg, response: ackMsg };
-    }
-
+    // 2. Lệnh điều khiển theo Port
     if (action === "set") {
       const port = Number(params.port ?? 1);
       const row = config.ports.find((p) => p.port === port);
       if (!row) throw new AppError(400, "PORT_OUT_OF_RANGE", "Port must be 1..8");
-      const cid = `c_${randomUUID().slice(0, 6)}`;
       const val = params.value !== undefined ? params.value : row.sampleValue;
-      const reqPayload = { cid, p: { [String(port)]: val } };
+      row.sampleValue = val;
+      const reqPayload =
+        row.key === "status" ? { port, Status: val } : { port, [row.key]: val };
       const reqMsg = publishMqtt(`stem/gateway/${gwId}/set`, reqPayload, {
         qos: 1,
         retain: false,
         group: 2,
-        direction: "MW → ESP32",
-        note: `Nhóm 2 · Lệnh điều khiển Port ${port} (${row.name} · ${row.physicalPort})`
+        direction: "Web mẹ → ESP32",
+        note: `Lệnh điều khiển Kênh ${port} (${row.name})`
       });
-      const ackMsg = publishMqtt(
-        `stem/device/${gwId}/ack`,
-        { cid, ok: 1 },
-        {
-          qos: 1,
-          retain: false,
-          group: 2,
-          direction: "ESP32 → MW",
-          note: `Nhóm 2 · ACK thực thi Port ${port}`
-        }
-      );
-      return { action, request: reqMsg, response: ackMsg };
+      const stateMsg = publishAllPortsMerged({ reason: "set", qos: 0 });
+      return { action, request: reqMsg, response: stateMsg };
     }
 
-    // Nhóm 3: Đồng bộ / Đọc cấu hình gộp (infor + scan gộp làm 1)
-    if (action === "infor" || action === "scan") {
-      const port = Number(params.port ?? 0);
-      const cid = `i_${randomUUID().slice(0, 6)}`;
+    // 4. Quét tên các kênh (scan)
+    if (action === "scan") {
       recordMessage({
-        group: 3,
-        direction: "MW → ESP32",
+        group: 4,
+        direction: "Web mẹ → ESP32",
+        topic: `stem/gateway/${gwId}/scan`,
+        qos: 1,
+        retain: false,
+        payload: {},
+        note: "Yêu cầu quét tên 8 kênh"
+      });
+      const published = publishMqtt(`stem/device/${gwId}/scan`, buildScanResponse(config.ports), {
+        qos: 1,
+        retain: false,
+        group: 4,
+        direction: "ESP32 → Web mẹ",
+        note: "Phản hồi tên 8 kênh (port_1..port_8)"
+      });
+      return { action, response: published };
+    }
+
+    // 5. Hỏi thông tin cấu hình chi tiết (infor)
+    if (action === "infor") {
+      const port = Number(params.port ?? 0);
+      recordMessage({
+        group: 5,
+        direction: "Web mẹ → ESP32",
         topic: `stem/gateway/${gwId}/infor`,
         qos: 1,
         retain: false,
-        payload: { cid, port },
-        note: port === 0 ? "Nhóm 3 · Yêu cầu đọc cấu hình gộp 8 kênh" : `Nhóm 3 · Đọc cấu hình Port ${port}`
+        payload: { port },
+        note: port === 0 ? "Yêu cầu thông tin cấu hình 8 kênh" : `Yêu cầu cấu hình Kênh ${port}`
       });
-      const resp = buildInforResponse(port, cid);
+      const resp = buildInforPayload(config.ports, port);
+      if (!resp) throw new AppError(400, "PORT_OUT_OF_RANGE", "Port must be 0..8");
       const published = publishMqtt(`stem/device/${gwId}/infor`, resp, {
         qos: 1,
         retain: false,
-        group: 3,
-        direction: "ESP32 → MW",
-        note: `Nhóm 3 · Phản hồi tuple gọn (${resp.ports.length} kênh)`
+        group: 5,
+        direction: "ESP32 → Web mẹ",
+        note: port === 0 ? "Phản hồi mảng cấu hình 8 kênh" : `Phản hồi cấu hình Kênh ${port}`
       });
       return { action, response: published };
     }
@@ -992,41 +1004,43 @@ export function createCompanyAdapter({
       8: snapshot.buzzer ? 1 : 0
     };
 
-    let actuatorChanged = false;
+    const changedActuatorRows = [];
     for (const row of config.ports) {
       const nextVal = portUpdates[row.port];
       if (nextVal !== undefined) {
         if ([1, 5, 8].includes(row.port) && Number(row.sampleValue) !== Number(nextVal)) {
-          actuatorChanged = true;
+          changedActuatorRows.push(row);
+        } else if (row.port === 2 && String(row.sampleValue ?? "") !== String(nextVal)) {
+          changedActuatorRows.push(row);
         }
         row.sampleValue = nextVal;
       }
     }
 
+    if (force) {
+      return publishAllPortsMerged({ reason: "force", qos: 0 });
+    }
+
     const now = Date.now();
     const intervalMs = Math.max(1000, Number(config.runtime?.intervalS || 10) * 1000);
-    if (!force && !actuatorChanged && now - lastSetDeltaAt < 350) {
+
+    // Nếu timer định kỳ chưa chạy (hoặc đã quá chu kỳ), đẩy 1 gói gộp đủ cả 8 kênh
+    if (!periodicTimer && now - lastPeriodicPublishAt >= intervalMs) {
+      return publishAllPortsMerged({ reason: "periodic", qos: 0 });
+    }
+
+    if (changedActuatorRows.length === 0) {
       return null;
     }
-    if (!force && !actuatorChanged && now - lastBatchPublishedAt < intervalMs) {
+    if (now - lastSetPublishAt < 350) {
       return null;
     }
 
-    const batchPayload = buildBatchStatePayload(config.ports);
-    const batchJson = JSON.stringify(batchPayload);
-    if (!force && !actuatorChanged && batchJson === lastPublishedStateJson && now - lastBatchPublishedAt < intervalMs) {
+    const nextJson = JSON.stringify(buildInforPayload(config.ports, 0));
+    if (nextJson === lastPublishedMergedJson) {
       return null;
     }
-
-    lastBatchPublishedAt = now;
-    lastPublishedStateJson = batchJson;
-    return publishMqtt(`stem/device/${config.gatewayId}/state`, batchPayload, {
-      qos: 0,
-      retain: false,
-      group: 1,
-      direction: "ESP32 → MW",
-      note: "Nhóm 1 · Bản tin gộp 8 kênh đồng bộ từ thiết bị"
-    });
+    return publishAllPortsMerged({ reason: "change", qos: 0 });
   }
 
   function handleInboundCompanyMqtt(rawTopic, buf) {
@@ -1034,6 +1048,7 @@ export function createCompanyAdapter({
     const m = /^stem\/gateway\/([^/]+)\/(config|scan|infor|set)$/.exec(topic);
     if (!m) return;
     const [, gwId, op] = m;
+    if (gwId !== config.gatewayId) return;
 
     let payload = {};
     const rawStr = buf.toString("utf8").trim();
@@ -1041,39 +1056,63 @@ export function createCompanyAdapter({
       try {
         payload = JSON.parse(rawStr);
       } catch {
-        const errTopic = op === "set" ? `stem/device/${gwId}/ack` : `stem/device/${gwId}/config`;
-        const errGroup = op === "set" ? 2 : 3;
-        publishMqtt(
-          errTopic,
-          { cid: `e_${randomUUID().slice(0, 6)}`, ok: 0, err: "INVALID_JSON" },
-          { qos: 1, group: errGroup, direction: "ESP32 → MW", note: "Lỗi cú pháp JSON từ MW" }
-        );
+        if (op === "config") {
+          publishMqtt(
+            `stem/device/${gwId}/config`,
+            { status: "ERROR" },
+            { qos: 1, group: 3, direction: "ESP32 → Web mẹ", note: "Lỗi cú pháp JSON cấu hình: ERROR" }
+          );
+        } else {
+          recordMessage({
+            group: op === "set" ? 2 : 4,
+            direction: "Web mẹ → ESP32",
+            topic,
+            qos: 1,
+            retain: false,
+            payload: rawStr,
+            note: `Bỏ qua gói ${op} sai cú pháp JSON`
+          });
+        }
         return;
       }
     }
 
-    // Loop Guard: dedup cids within 60s
+    // Loop Guard: dedup optional cids within 60s
     if (payload.cid && isDuplicateCid(payload.cid)) return;
 
-    const groupNum = op === "set" ? 2 : 3;
+    const groupNum = op === "set" ? 2 : op === "config" ? 3 : op === "scan" ? 4 : 5;
     recordMessage({
       group: groupNum,
-      direction: "MW → ESP32",
+      direction: "Web mẹ → ESP32",
       topic,
       qos: 1,
       retain: false,
       payload,
-      note: `Nhóm ${groupNum} · Nhận lệnh ${op} từ MW`
+      note: `Nhận lệnh ${op} từ Web mẹ`
     });
 
-    if (op === "infor" || op === "scan") {
-      publishMqtt(`stem/device/${gwId}/infor`, buildInforResponse(payload.port ?? 0, payload.cid), {
+    if (op === "scan") {
+      // 4. Phản hồi scan lên đúng topic stem/device/{id}/scan với {"port_1":"...", ..., "port_8":"..."}
+      publishMqtt(`stem/device/${gwId}/scan`, buildScanResponse(config.ports), {
         qos: 1,
-        group: 3,
-        direction: "ESP32 → MW",
-        note: "Nhóm 3 · Trả cấu hình tuple gọn (infor)"
+        group: 4,
+        direction: "ESP32 → Web mẹ",
+        note: "Phản hồi tên 8 kênh (scan)"
+      });
+    } else if (op === "infor") {
+      // 5. Phản hồi infor: port=1..8 trả object phẳng; port=0 trả mảng 8 object
+      const pNum = Number(payload.port ?? payload.Port ?? 0);
+      if (!Number.isInteger(pNum) || pNum < 0 || pNum > 8) return;
+      const resp = buildInforPayload(config.ports, pNum);
+      if (!resp) return;
+      publishMqtt(`stem/device/${gwId}/infor`, resp, {
+        qos: 1,
+        group: 5,
+        direction: "ESP32 → Web mẹ",
+        note: pNum === 0 ? "Phản hồi mảng cấu hình 8 kênh (infor)" : `Phản hồi cấu hình Kênh ${pNum} (infor)`
       });
     } else if (op === "config") {
+      // 3. Cấu hình thiết bị -> phản hồi {"status":"OK!"} hoặc {"status":"ERROR"} trên stem/device/{id}/config
       try {
         if (Array.isArray(payload.ports) && payload.ports.length > 0) {
           if (payload.intervalS !== undefined || payload.lcdGreet !== undefined || payload.calib) {
@@ -1091,66 +1130,60 @@ export function createCompanyAdapter({
               }
             };
           }
-          updateAllPorts(payload.ports, { fromMw: true, cid: payload.cid });
-        } else if (payload.port !== undefined) {
+          updateAllPorts(payload.ports, { fromMw: true });
+        } else if (payload.port !== undefined || payload.Port !== undefined) {
           updateSinglePort(
-            payload.port,
+            payload.port ?? payload.Port,
             {
-              name: payload.name,
-              topic: payload.topic,
-              key: payload.key,
+              name: payload.name ?? payload.Name,
+              topic: payload.topic ?? payload.Topic,
+              key: payload.key ?? payload.Key,
               physicalPort: payload.physicalPort
             },
-            { fromMw: true, cid: payload.cid }
+            { fromMw: true }
           );
-        } else {
+        } else if (
+          payload.intervalS !== undefined ||
+          payload.lcdGreet !== undefined ||
+          payload.calib !== undefined
+        ) {
           updateRuntime(
             {
               intervalS: payload.intervalS,
               lcdGreet: payload.lcdGreet,
               calib: payload.calib
             },
-            { fromMw: true, cid: payload.cid }
+            { fromMw: true }
           );
+        } else {
+          throw new AppError(400, "PORT_OUT_OF_RANGE", "Missing port (1..8)");
         }
       } catch (err) {
         publishMqtt(
           `stem/device/${gwId}/config`,
+          { status: "ERROR" },
           {
-            cid: payload.cid || `e_${randomUUID().slice(0, 6)}`,
-            ok: 0,
-            err: err.code || "CONFIG_ERROR"
-          },
-          { qos: 1, group: 3, direction: "ESP32 → MW", note: `Nhóm 3 · Từ chối cấu hình (${err.code || "ERROR"})` }
+            qos: 1,
+            group: 3,
+            direction: "ESP32 → Web mẹ",
+            note: `Từ chối cấu hình (${err.code || "ERROR"}): ERROR`
+          }
         );
       }
     } else if (op === "set") {
+      // 2. Lệnh điều khiển theo Port: {"port":1,"Status":1} / {"port":1,"status":1} / {"port":2,"string":"..."}
       const updates = [];
       if (payload.p && typeof payload.p === "object") {
         for (const [portKey, val] of Object.entries(payload.p)) {
           const pNum = Number(portKey);
           const row = config.ports.find((r) => r.port === pNum);
-          if (!row) {
-            publishMqtt(
-              `stem/device/${gwId}/ack`,
-              { cid: payload.cid || `e_${randomUUID().slice(0, 6)}`, ok: 0, err: "PORT_OUT_OF_RANGE" },
-              { qos: 1, group: 2, direction: "ESP32 → MW", note: `Nhóm 2 · Port ${portKey} ngoài phạm vi 1..8` }
-            );
-            return;
-          }
+          if (!row) return;
           updates.push({ row, val });
         }
-      } else if (payload.port !== undefined) {
-        const pNum = Number(payload.port);
+      } else if (payload.port !== undefined || payload.Port !== undefined) {
+        const pNum = Number(payload.port ?? payload.Port);
         const row = config.ports.find((r) => r.port === pNum);
-        if (!row) {
-          publishMqtt(
-            `stem/device/${gwId}/ack`,
-            { cid: payload.cid || `e_${randomUUID().slice(0, 6)}`, ok: 0, err: "PORT_OUT_OF_RANGE" },
-            { qos: 1, group: 2, direction: "ESP32 → MW", note: `Nhóm 2 · Port ${payload.port} ngoài phạm vi 1..8` }
-          );
-          return;
-        }
+        if (!row) return;
         const val =
           payload[row.key] !== undefined
             ? payload[row.key]
@@ -1162,19 +1195,10 @@ export function createCompanyAdapter({
         }
       }
 
-      if (updates.length === 0) {
-        publishMqtt(
-          `stem/device/${gwId}/ack`,
-          { cid: payload.cid || `e_${randomUUID().slice(0, 6)}`, ok: 0, err: "INVALID_PAYLOAD" },
-          { qos: 1, group: 2, direction: "ESP32 → MW", note: "Nhóm 2 · Thiếu dữ liệu điều khiển" }
-        );
-        return;
-      }
+      if (updates.length === 0) return;
 
-      const updatedMap = {};
       for (const { row, val } of updates) {
         row.sampleValue = val;
-        updatedMap[String(row.port)] = val;
       }
 
       // Forward real control actions into hardware bridge / DB when wired
@@ -1184,18 +1208,9 @@ export function createCompanyAdapter({
         });
       }
 
-      publishMqtt(
-        `stem/device/${gwId}/ack`,
-        { cid: payload.cid || `c_${randomUUID().slice(0, 6)}`, ok: 1 },
-        { qos: 1, group: 2, direction: "ESP32 → MW", note: "Nhóm 2 · ACK thực thi lệnh set" }
-      );
-      lastSetDeltaAt = Date.now();
-      lastBatchPublishedAt = lastSetDeltaAt;
-      publishMqtt(
-        `stem/device/${gwId}/state`,
-        { p: updatedMap },
-        { qos: 0, group: 1, direction: "ESP32 → MW", note: "Nhóm 1 · Phát delta trạng thái sau lệnh set" }
-      );
+      // Phát ngay 1 bản tin gộp đủ 8 kênh lên stem/device/{id}/infor sau lệnh set
+      lastSetPublishAt = Date.now();
+      publishAllPortsMerged({ reason: "set", qos: 0 });
     }
   }
 
@@ -1211,6 +1226,7 @@ export function createCompanyAdapter({
   }
 
   async function reconnectBroker({ timeoutMs = 4000 } = {}) {
+    stopPeriodicTimer();
     const gen = ++reconnectGeneration;
     const prevClient = client;
     const prevPending = pendingClient;
@@ -1287,10 +1303,10 @@ export function createCompanyAdapter({
         brokerError = null;
         nextClient.subscribe(
           [
-            "stem/gateway/+/config",
-            "stem/gateway/+/scan",
-            "stem/gateway/+/infor",
-            "stem/gateway/+/set"
+            `stem/gateway/${gwId}/config`,
+            `stem/gateway/${gwId}/scan`,
+            `stem/gateway/${gwId}/infor`,
+            `stem/gateway/${gwId}/set`
           ],
           { qos: 1 },
           () => {
@@ -1303,6 +1319,7 @@ export function createCompanyAdapter({
               JSON.stringify({ status: "online" }),
               { qos: 1, retain: true }
             );
+            startPeriodicTimer();
             done();
           }
         );
@@ -1339,6 +1356,7 @@ export function createCompanyAdapter({
   }
 
   async function close() {
+    stopPeriodicTimer();
     reconnectGeneration++;
     const c = client;
     const p = pendingClient;

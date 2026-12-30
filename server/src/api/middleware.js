@@ -40,7 +40,7 @@ const runtimePatchSchema = z.object({
 });
 
 const testActionSchema = z.object({
-  action: z.enum(["state", "notif", "set", "set_batch", "infor", "scan"]),
+  action: z.enum(["state", "notif", "set", "infor", "scan"]),
   port: z.number().int().min(0).max(8).optional(),
   value: z.union([z.number(), z.string(), z.boolean()]).optional()
 });

@@ -8,13 +8,13 @@ Students inspect a virtual 3D environmental station, program real-time air-quali
 
 <p>
   <img src="https://img.shields.io/badge/version-0.1.0-0284c7?style=flat-square" alt="Version 0.1.0" />
-  <img src="https://img.shields.io/badge/tests-20%2F20%20passing-10b981?style=flat-square" alt="20/20 Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-25%2F25%20passing-10b981?style=flat-square" alt="25/25 Tests Passing" />
   <img src="https://img.shields.io/badge/E2E%20%26%20Benchmark-Verified-10b981?style=flat-square" alt="E2E & Benchmark Verified" />
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/PostgreSQL-18.6%20%2B%20Prisma-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL" />
   <img src="https://img.shields.io/badge/Three.js-0.187-000000?style=flat-square&logo=threedotjs&logoColor=white" alt="Three.js" />
   <img src="https://img.shields.io/badge/Blockly-13.5%20(Zelos)-FFAB19?style=flat-square" alt="Blockly" />
-  <img src="https://img.shields.io/badge/MQTT-Aedes%20Broker-660066?style=flat-square" alt="MQTT" />
+  <img src="https://img.shields.io/badge/MQTT-Aedes%20%2B%20HiveMQ-660066?style=flat-square" alt="MQTT" />
 </p>
 
 <br />
@@ -50,7 +50,7 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 - [x] **Live MQTT + SSE Synchronization**: Environmental stimuli and manual actuator toggles (`DO1` Fan, `DO2` LED, `DO3` Buzzer) flow through an embedded Aedes MQTT broker and stream to browsers in real time via Server-Sent Events (`/api/devices/events`).
 - [x] **Automated Blank-Kit Template Builder (`/diorama-templates`)**: Lists the standardized 8-device Scenario #11 hardware specification (zero pricing or supplier clutter) and provisions virtual blank stations with one click.
 - [x] **THCS Natural Sciences Knowledge Hub & Quick Quiz (`/learning-topics`)**: 4 single-row middle-school KHTN science cards (*What is PM2.5?* with hair-size comparison, *CO₂ in Closed Classrooms*, *4-Color AQI Scale*, *Temp/Humidity & Smart Fan Hysteresis*) featuring uniform expanded card heights without stretching collapsed siblings, paired with 4 interactive prediction/multiple-choice quiz questions with instant Vietnamese explanations and score tracking.
-- [x] **Port & Pin Conflict Guard (`/gateways`, `/devices`)**: Enforces exclusive pin allocation (`AI1–AI4`, `DI1–DI8`, `DO1–DO8`) while allowing shared buses (`I2C`, `1-Wire`).
+- [x] **Unified Parent-Web ↔ Station MQTT Sync Bridge (`/middleware`, `/devices`, `/gateways`)**: Consolidates broker connection (supporting embedded Aedes, LAN IP, or HiveMQ Public Broker with Wi-Fi-style password toggle), Channels 1–8 mapping grouped into *Sensors* and *Outputs* (sharing `ONEWIRE (GPIO4)` for DHT Temp/Humidity), hidden *Advanced Settings* (`Topic`, dynamic `Key`, 10s interval, ADC calibration), single sticky bottom Save/Cancel bar, and single-packet 10s JSON sync on `stem/device/{id}/infor`.
 
 ### Closed-Loop Blockly & Python Coding Studio (`/simulation`)
 - [x] **Consolidated 4-Tab Workspace**: Minimal single-row tab navigation (`Wiring | Coding | Charts | Grading`) with green completion badges (`✓`), beginner-friendly **Wiring** summary (collapsing the advanced 8DI/8DO/4AI pin diagram into an optional accordion), and unified `[ Khối | Python ]` mode switching.
@@ -100,9 +100,9 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="./docs/images/simulation-validation-error.png" width="430" alt="Inline Scratch Block Validation Warning" />
+      <img src="./docs/images/sync-bridge.png" width="430" alt="Unified Parent Web to Station Sync Bridge and Channels 1-8" />
       <br />
-      <sub><strong>Inline Block Validation</strong> — Red SVG border and Vietnamese alert banner triggered immediately when <code>Danger &lt;= Warning</code>.</sub>
+      <sub><strong>Data Sync &amp; Channels 1–8 (<code>/middleware</code>)</strong> — Collapsible MQTT broker bar (HiveMQ/LAN), grouped Sensor &amp; Output channels with live readings, and dynamic Topic/Key sync.</sub>
     </td>
     <td align="center" width="50%">
       <img src="./docs/images/learning-topics.png" width="430" alt="THCS Natural Sciences Knowledge Hub & Quick Quiz" />
@@ -134,7 +134,7 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 | **Visual Coding & Sandbox** | Blockly `^13.5.0` (`zelos` renderer), Web Workers (`simWorker.js`), HTML5 Canvas | Scratch-style 6-category block editor, Python-to-JS compiler with line tracing & Vietnamese error diagnostics, 60 Hz physics sandbox, 4-channel oscilloscope |
 | **Backend & Real-Time IoT** | Node.js `>=20`, Express `^4.21.2`, Aedes `^0.51.3`, MQTT.js `^5.10.4`, Multer `^1.4.5`, Zod `^3.24.2` | REST API, Server-Sent Events (`/api/devices/events`), embedded MQTT broker (`stem/<mac>/...`), virtual ESP32 hardware loop, `.glb` uploads |
 | **Database & ORM** | PostgreSQL `18.6` (`@embedded-postgres/windows-x64` / `pg`), Prisma ORM `^6.5.0` | Persistent local DB cluster (`server/data/pgdata/`), schema migrations, idempotent seeding, run history & telemetry storage |
-| **Testing & QA** | Vitest `^3.0.0`, Supertest `^7.0.0`, Playwright Core `^1.65.1` | Unit/service/API/MQTT integration suites (`20/20`), headless Chromium WebGL E2E checks, 30-student concurrency benchmark |
+| **Testing & QA** | Vitest `^3.0.0`, Supertest `^7.0.0`, Playwright Core `^1.65.1` | Unit/service/API/MQTT integration suites (`25/25`), headless Chromium WebGL E2E checks, 30-student concurrency benchmark |
 
 ### Data-Flow Architecture
 
@@ -163,28 +163,24 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 
 ```text
 .
-├── .agents/                    # Workspace rules & session state checkpoints
-├── docs/                       # Architecture specs, plans, sanitized research & README assets
-│   ├── images/                 # 9 fresh UI, 3D, Console, oscilloscope, mobile & QA captures
-│   ├── plans/                  # Implementation, architecture & bug-audit documentation
-│   ├── research/               # Sanitized hardware/curriculum specifications
-│   └── rules/                  # Rule & session state mirrors
+├── docs/
+│   └── images/                 # 9 up-to-date UI, 3D, Console, oscilloscope, sync & QA captures
 ├── public/
 │   ├── favicon.svg             # Custom Trạm Quan Trắc STEM monitoring-tower tab icon
 │   ├── yoolab-logo.svg         # Shared YooLab brand logo (adaptive Light/Dark header)
 │   └── sounds/siren.wav        # Preloaded WAV audio asset for buzzer alarm playback
 ├── server/
 │   ├── index.js                # Unified Express + MQTT + Virtual ESP32 + Prisma entrypoint
-│   ├── data/                   # Persistent local PostgreSQL cluster (pgdata/, gitignored)
+│   ├── data/                   # Persistent local PostgreSQL cluster & broker config (gitignored)
 │   ├── uploads/                # User-uploaded .glb 3D model storage
 │   ├── prisma/
 │   │   ├── schema.prisma       # 11 PostgreSQL models & enums (Diorama, Gateway, Device, ...)
 │   │   ├── seed.js             # Idempotent Scenario #11 & STEM learning-topic seeder
 │   │   └── migrations/         # Versioned SQL migrations
 │   ├── src/
-│   │   ├── api/                # REST endpoints (catalog, devices, dioramas, gateways)
+│   │   ├── api/                # REST endpoints (catalog, devices, dioramas, gateways, middleware)
 │   │   ├── db/                 # Managed local PostgreSQL bootstrap & lifecycle utility
-│   │   ├── mqtt/               # Aedes embedded broker, MQTT-to-DB/SSE bridge, topics
+│   │   ├── mqtt/               # Aedes embedded broker, MQTT-to-DB/SSE bridge & Web-mẹ adapter
 │   │   ├── rules/              # Declarative automation rule evaluator with hysteresis
 │   │   ├── services/           # Exclusive-port allocator & ADC voltage calibration
 │   │   ├── sse/                # Server-Sent Events hub & heartbeat broadcaster
@@ -198,22 +194,22 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 │       ├── phase3.api.test.js             # Express + Supertest API & .glb cascade tests
 │       ├── phase45.mqtt.test.js           # Embedded Aedes MQTT soak & ACK timeout tests
 │       ├── phase6.sim.test.js             # Transpiler, line-error, Console event & chatter tests
+│       ├── phase7.middleware.mqtt.test.js # Merged 1-packet /infor (10s) & dynamic key MQTT tests
 │       └── phase6.e2e.mjs                 # Playwright Web 1 + Web 2 + restart persistence E2E
 ├── src/
 │   ├── main.js                 # Client-side SPA router, global theme toggle & shell navigation
 │   ├── theme.js                # Persistent Light/Dark theme store & DOM subscriber
 │   ├── style.css               # Design tokens, Light/Dark palettes, Console drawer & Scratch CSS
-│   ├── icons.js                # Reusable SVG icon registry (49 icons)
+│   ├── icons.js                # Reusable SVG icon registry (49+ icons)
 │   ├── api/client.js           # Fetch wrappers & auto-reconnecting SSE client
 │   ├── audio/sirenAudio.js     # Web Audio + HTMLAudioElement buzzer loop with fade-out & volume
 │   ├── data/
 │   │   ├── scenario11.js       # Hardware metadata, AQI formulas, LCD formatting & starter code
 │   │   └── stemScienceContent.js # THCS KHTN science topics & 4-question interactive quick quiz
-│   ├── dioramas/               # Web 1 views (Station hub, 3D viewer, templates, topics, ports)
+│   ├── dioramas/               # Web 1 views (Station hub, 3D viewer, sync bridge, topics, ports)
 │   ├── scene/station3d.js      # Three.js high-contrast weather station, particles & fan easing
 │   ├── sim/                    # Python-to-JS compiler, 16-float frame layout & Web Worker
 │   └── simulation/             # Web 2 views (Studio shell, Blockly Zelos editor, Console, 4-ch scope)
-├── CLAUDE.md                   # Concise architecture, data-flow & convention reference
 ├── index.html
 ├── package.json
 ├── vite.config.js
@@ -224,7 +220,7 @@ Hands-on IoT education is often blocked by fragile breadboard wiring, missing se
 
 ## 🧪 Testing & Quality Assurance
 
-Quality is verified continuously across four automated layers: **Vitest unit/integration suites (`5/5` files, `20/20` tests)**, **Playwright WebGL End-to-End tests**, **PostgreSQL server-restart persistence checks**, and a **30-student Real-World Hypothesis & Performance Benchmark** (`npm run test:bench`).
+Quality is verified continuously across four automated layers: **Vitest unit/integration suites (`6/6` files, `25/25` tests)**, **Playwright WebGL End-to-End tests**, **PostgreSQL server-restart persistence checks**, and a **30-student Real-World Hypothesis & Performance Benchmark** (`npm run test:bench`).
 
 ### Key Test Cases Summary
 
@@ -235,6 +231,7 @@ Quality is verified continuously across four automated layers: **Vitest unit/int
 | **P3-API** | `phase3.api.test.js` | REST contract (`/templates`, `.glb` upload/delete cascade) | Zero pricing/CSV leaks; `.glb` cascading cleanup verified via Supertest | `PASS` |
 | **P45-MQTT** | `phase45.mqtt.test.js` | Embedded Aedes closed-loop spike & `drop_ack` timeout | `STEM-ENV-01` toggles `DO1/DO2/DO3`, recovers clean, enforces ACK timeouts | `PASS` |
 | **P6-SIM** | `phase6.sim.test.js` | Transpiler scoping, Vietnamese line errors, Console events & 10s Fan chatter | Exact `Dòng X` syntax/runtime errors, state-change events, hysteresis scrubbing | `PASS` |
+| **P7-MQTT** | `phase7.middleware.mqtt.test.js` | Merged 1-packet `/infor` (10s heartbeat), dynamic `key` via `/config`, `/scan`, `/set`, LWT | 1 merged JSON array on `stem/device/{id}/infor`, custom keys accepted, `0` individual spam | `PASS` |
 | **E2E-FULL** | `phase6.e2e.mjs` | Live Chromium Web 1 + Web 2 (3-step Learning Loop, 4-card uniform-height KHTN hub + Quiz, Console jump-to-line, infinite-loop Stop, restart) | Zero `pageerror`s, synced controls, `Nộp bài` `100/100`, DB runs survive restart | `PASS` |
 | **BENCH-H1..10** | `benchmark.realworld.mjs` | Hypotheses (`H1–H10`), 24h school trace & 30-student API/SSE/Chromium load | `24/24` trace matches, `0%` API errors, `15/15` SSE fan-out, `0 px` overflow | `PASS` |
 
@@ -264,7 +261,7 @@ Quality is verified continuously across four automated layers: **Vitest unit/int
 ### Running the Test Suite
 
 ```bash
-# Run all Vitest unit, integration, API, MQTT & simulation tests (5 files, 20 tests)
+# Run all Vitest unit, integration, API, MQTT & simulation tests (6 files, 25 tests)
 npm test
 
 # Run individual phase test files
@@ -284,7 +281,7 @@ npm run test:bench
 <div align="center">
   <img src="./docs/images/test-results.png" width="840" alt="Automated Test & Benchmark Execution Results" />
   <br />
-  <sub><em>Verified results across <code>npm run build</code>, <code>npm test</code> (5/5 suites, 20/20 tests), <code>npm run test:e2e</code>, and <code>npm run test:bench</code>.</em></sub>
+  <sub><em>Verified results across <code>npm run build</code>, <code>npm test</code> (6/6 suites, 25/25 tests), <code>npm run test:e2e</code>, and live HiveMQ Public Broker verification.</em></sub>
 </div>
 
 ---

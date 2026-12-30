@@ -51,3 +51,15 @@ coverage/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Local Agent, Obsidian & Internal Docs (keep only docs/images/*.png for README)
+.agents/
+.obsidian/
+CLAUDE.md
+docs/plans/
+docs/rules/
+docs/research/
+docs/README.md
+docs/images/README.md
+docs/*.xlsx
+

@@ -18,7 +18,8 @@ export async function startServer({
   httpPort = Number(process.env.PORT ?? 3001),
   mqttPort = Number(process.env.MQTT_PORT ?? 1883),
   mqttBrokerUrl = process.env.MQTT_BROKER_URL || null,
-  virtualTickIntervalMs = 1000
+  virtualTickIntervalMs = 1000,
+  middlewareConfigPath = undefined
 } = {}) {
   await ensurePostgresRunning();
   const prisma = new PrismaClient();
@@ -44,6 +45,7 @@ export async function startServer({
   const companyAdapter = createCompanyAdapter({
     brokerUrl,
     sseHub,
+    ...(middlewareConfigPath ? { configPath: middlewareConfigPath } : {}),
     onControlPorts: async (gwId, updates) => {
       const gateway = await prisma.gateway.findUnique({
         where: { macAddress: gwId },

@@ -29,14 +29,19 @@ function waitForMqttMessage(client, predicate, timeoutMs = 6000) {
   });
 }
 
-describe("Phase 7 — Real-Device 3-Group Compact MQTT Middleware (STT 1–3)", () => {
+describe("Phase 7 — Web Mẹ Merged 1-Packet MQTT Protocol (stem/device/{id}/infor every 10s)", () => {
   let srv = null;
   let extClient = null;
-  const tempCfgPath = join(tmpdir(), `mw-test-${Date.now()}.json`);
+  const unexpectedTopics = [];
+  const tempCfgPath = join(tmpdir(), `mw-phase7-${Date.now()}.json`);
 
   beforeAll(async () => {
-    srv = await startServer({ httpPort: 0, mqttPort: 0, virtualTickIntervalMs: 0 });
-    // Connect an external MQTT client (simulating MQTTX / parent MW broker tool)
+    srv = await startServer({
+      httpPort: 0,
+      mqttPort: 0,
+      virtualTickIntervalMs: 0,
+      middlewareConfigPath: tempCfgPath
+    });
     extClient = await new Promise((resolve, reject) => {
       const c = mqtt.connect(srv.brokerUrl, {
         clientId: "mqtt-tool-verifier",
@@ -45,10 +50,29 @@ describe("Phase 7 — Real-Device 3-Group Compact MQTT Middleware (STT 1–3)", 
         clean: true
       });
       c.once("connect", () => {
-        c.subscribe("stem/device/STEM-ENV-01/#", { qos: 1 }, (err) => {
-          if (err) reject(err);
-          else resolve(c);
-        });
+        c.subscribe(
+          [
+            "stem/device/STEM-ENV-01/#",
+            "stem/gateway/dev_01",
+            "stem/gateway/dev_02",
+            "stem/gateway/dev_03",
+            "stem/gateway/dev_04",
+            "stem/gateway/dev_05",
+            "stem/gateway/dev_06",
+            "stem/gateway/dev_07",
+            "stem/gateway/dev_08"
+          ],
+          { qos: 1 },
+          (err) => {
+            if (err) reject(err);
+            else resolve(c);
+          }
+        );
+      });
+      c.on("message", (topic) => {
+        if (topic.endsWith("/state") || topic.endsWith("/ack") || topic.startsWith("stem/gateway/dev_")) {
+          unexpectedTopics.push(topic);
+        }
       });
       c.once("error", reject);
     });
@@ -58,7 +82,6 @@ describe("Phase 7 — Real-Device 3-Group Compact MQTT Middleware (STT 1–3)", 
     if (extClient) {
       await new Promise((r) => extClient.end(true, {}, r));
     }
-    // Restore original seeded states & port config cleanly
     if (srv) {
       await fetch(`http://127.0.0.1:${srv.httpPort}/api/middleware/config/reset`, { method: "POST" });
       await srv.stop();
@@ -70,8 +93,7 @@ describe("Phase 7 — Real-Device 3-Group Compact MQTT Middleware (STT 1–3)", 
     }
   });
 
-  it("7.1 — Group 1 (ESP32 -> MW): delivers retained LWT online & single compact 8-port batch state (<150 B)", async () => {
-    // Re-subscribe to notif to confirm retained LWT payload is compact {"status":"online"}
+  it("7.1 — Packet 1 & 6 (ESP32 -> Web mẹ): delivers retained LWT online & single merged 8-port payload on stem/device/{id}/infor", async () => {
     const notifPromise = waitForMqttMessage(
       extClient,
       ({ topic, json }) => topic === "stem/device/STEM-ENV-01/notif" && json?.status === "online"
@@ -80,15 +102,17 @@ describe("Phase 7 — Real-Device 3-Group Compact MQTT Middleware (STT 1–3)", 
     const notif = await notifPromise;
     expect(notif.json).toEqual({ status: "online" });
     expect(notif.bytes).toBeLessThanOrEqual(24);
-    expect(notif.json).not.toHaveProperty("online");
-    expect(notif.json).not.toHaveProperty("fw");
-    expect(notif.json).not.toHaveProperty("rssi");
 
-    // Step the gateway once -> bridge triggers companyAdapter compact batch state
-    const statePromise = waitForMqttMessage(
+    // Single merged packet containing all 8 channels with their configured keys & live values
+    const mergedPromise = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/state" && json?.p && Object.keys(json.p).length === 8
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.length === 8 &&
+        json.find((r) => r.port === 7)?.value === 215.2
     );
+
     srv.companyAdapter.publishTelemetrySnapshot(
       {
         macAddress: "STEM-ENV-01",
@@ -103,137 +127,219 @@ describe("Phase 7 — Real-Device 3-Group Compact MQTT Middleware (STT 1–3)", 
       },
       { force: true }
     );
-    const batch = await statePromise;
-    expect(batch.bytes).toBeLessThan(150);
-    expect(batch.json.p["1"]).toBe(1);
-    expect(batch.json.p["7"]).toBe(215.2);
-    expect(batch.json.p["6"]).toBe(2979);
-    expect(batch.json).not.toHaveProperty("v");
-    expect(batch.json).not.toHaveProperty("src");
-    expect(batch.json).not.toHaveProperty("ai");
+
+    const merged = await mergedPromise;
+    const byPort = new Map(merged.json.map((r) => [r.port, r]));
+    expect(byPort.get(1)).toMatchObject({ port: 1, key: "status", status: 1 });
+    expect(byPort.get(2)).toMatchObject({ port: 2, key: "string", string: "PM:215 CO2:2979\nT:28.5C H:62 XAU" });
+    expect(byPort.get(3)).toMatchObject({ port: 3, key: "value", value: 28.5 });
+    expect(byPort.get(4)).toMatchObject({ port: 4, key: "value", value: 62.4 });
+    expect(byPort.get(5)).toMatchObject({ port: 5, key: "status", status: 1 });
+    expect(byPort.get(6)).toMatchObject({ port: 6, key: "value", value: 2979 });
+    expect(byPort.get(7)).toMatchObject({ port: 7, key: "value", value: 215.2 });
+    expect(byPort.get(8)).toMatchObject({ port: 8, key: "status", status: 1 });
   });
 
-  it("7.2 — Group 2 (MW -> ESP32 -> ACK): executes batch & single set over MQTT, syncs real DB devices, enforces error & loop guard", async () => {
-    const cid = `t_set_${Date.now()}`;
-    const ackPromise = waitForMqttMessage(
+  it("7.2 — Packet 2 (Web mẹ -> ESP32): handles stem/gateway/{id}/set with {port, Status} & LCD {port, string}, syncs DB & emits single merged /infor", async () => {
+    const fanMergedP = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/ack" && json?.cid === cid
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.find((r) => r.port === 1)?.status === 1
     );
-    const deltaPromise = waitForMqttMessage(
+    extClient.publish("stem/gateway/STEM-ENV-01/set", JSON.stringify({ port: 1, Status: 1 }), { qos: 1 });
+    await fanMergedP;
+
+    const lcdMergedP = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/state" && json?.p?.["2"]?.includes("MQTT Tool OK")
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.find((r) => r.port === 2)?.string === "MQTT Tool OK\nAQI: An toan"
     );
+    extClient.publish("stem/gateway/STEM-ENV-01/set", JSON.stringify({ port: 2, string: "MQTT Tool OK\nAQI: An toan" }), { qos: 1 });
+    await lcdMergedP;
 
-    extClient.publish(
-      "stem/gateway/STEM-ENV-01/set",
-      JSON.stringify({ cid, p: { 1: 1, 5: 1, 8: 1, 2: "MQTT Tool OK\nPM:215 CO2:2979" } }),
-      { qos: 1 }
-    );
-
-    const [ack, delta] = await Promise.all([ackPromise, deltaPromise]);
-    expect(ack.json).toEqual({ cid, ok: 1 });
-    expect(ack.bytes).toBeLessThan(40);
-    expect(delta.json.p).toEqual({ 1: 1, 5: 1, 8: 1, 2: "MQTT Tool OK\nPM:215 CO2:2979" });
-
-    // Confirm real PostgreSQL devices updated via onControlPorts
-    await new Promise((r) => setTimeout(r, 250));
-    const devRes = await fetch(`http://127.0.0.1:${srv.httpPort}/api/devices`).then((r) => r.json());
-    const fan = devRes.data.find((d) => d.deviceType === "FAN");
-    const lcd = devRes.data.find((d) => d.deviceType === "LCD_1602");
+    // Wait cleanly for async onControlPorts + VirtualGateway ACK to sync PostgreSQL
+    let fan = null;
+    let lcd = null;
+    for (let i = 0; i < 30; i++) {
+      const devRes = await fetch(`http://127.0.0.1:${srv.httpPort}/api/devices`).then((r) => r.json());
+      fan = devRes.data.find((d) => d.deviceType === "FAN");
+      lcd = devRes.data.find((d) => d.deviceType === "LCD_1602");
+      if (fan?.attributes?.status === true && String(lcd?.attributes?.line1 || "").trim() === "MQTT Tool OK") {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
     expect(fan.attributes.status).toBe(true);
     expect(String(lcd.attributes.line1 || "").trim()).toBe("MQTT Tool OK");
 
-    // Out-of-range port must return compact error ACK on /ack
-    const errCid = `t_err_${Date.now()}`;
-    const errAckPromise = waitForMqttMessage(
+    const fanOffP = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/ack" && json?.cid === errCid
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.find((r) => r.port === 1)?.status === 0
     );
-    extClient.publish("stem/gateway/STEM-ENV-01/set", JSON.stringify({ cid: errCid, p: { 9: 1 } }), { qos: 1 });
-    const errAck = await errAckPromise;
-    expect(errAck.json).toEqual({ cid: errCid, ok: 0, err: "PORT_OUT_OF_RANGE" });
-
-    // Malformed JSON on /set must return INVALID_JSON on /ack (not /config)
-    const badJsonPromise = waitForMqttMessage(
-      extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/ack" && json?.err === "INVALID_JSON"
-    );
-    extClient.publish("stem/gateway/STEM-ENV-01/set", "{broken_json", { qos: 1 });
-    const badJsonAck = await badJsonPromise;
-    expect(badJsonAck.json.ok).toBe(0);
-
-    // Restore Fan/LED/Buzzer OFF via batch set
-    const offCid = `t_off_${Date.now()}`;
-    const offAck = waitForMqttMessage(
-      extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/ack" && json?.cid === offCid
-    );
-    extClient.publish("stem/gateway/STEM-ENV-01/set", JSON.stringify({ cid: offCid, p: { 1: 0, 5: 0, 8: 0 } }), {
-      qos: 1
-    });
-    expect((await offAck).json.ok).toBe(1);
+    extClient.publish("stem/gateway/STEM-ENV-01/set", JSON.stringify({ port: 1, Status: 0 }), { qos: 1 });
+    await fanOffP;
+    for (let i = 0; i < 30; i++) {
+      const devRes = await fetch(`http://127.0.0.1:${srv.httpPort}/api/devices`).then((r) => r.json());
+      if (devRes.data.find((d) => d.deviceType === "FAN")?.attributes?.status === false) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
   });
 
-  it("7.3 — Group 3 (MW <-> ESP32): syncs compact tuple infor, batch/runtime config ACKs, and blocks TOPIC_KEY_CONFLICT", async () => {
-    // 3A. infor (port: 0 -> 8 compact tuples)
-    const infCid = `t_inf_${Date.now()}`;
-    const infPromise = waitForMqttMessage(
+  it("7.3 — Packet 3 (config): returns exact {\"status\":\"OK!\"} on valid Port 1..8 and {\"status\":\"ERROR\"} on invalid port, conflict, reserved key, or bad JSON", async () => {
+    const okPromise = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/infor" && json?.cid === infCid
-    );
-    extClient.publish("stem/gateway/STEM-ENV-01/infor", JSON.stringify({ cid: infCid, port: 0 }), { qos: 1 });
-    const inf = await infPromise;
-    expect(Array.isArray(inf.json.ports)).toBe(true);
-    expect(inf.json.ports).toHaveLength(8);
-    expect(Array.isArray(inf.json.ports[0])).toBe(true);
-    expect(inf.json.ports[0][0]).toBe(1);
-    expect(inf.bytes).toBeLessThan(520);
-
-    // 3B. Batch port + runtime config over MQTT
-    const cfgCid = `t_cfg_${Date.now()}`;
-    const cfgAckPromise = waitForMqttMessage(
-      extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.cid === cfgCid
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.status === "OK!"
     );
     extClient.publish(
       "stem/gateway/STEM-ENV-01/config",
-      JSON.stringify({
-        cid: cfgCid,
-        intervalS: 12,
-        ports: [[1, "Quat loc khi MQTT", "stem/gateway/dev_01", "status"]]
-      }),
+      JSON.stringify({ port: 1, topic: "stem/gateway/dev_01", key: "status" }),
       { qos: 1 }
     );
-    const cfgAck = await cfgAckPromise;
-    expect(cfgAck.json.ok).toBe(1);
-    expect(typeof cfgAck.json.ver).toBe("number");
+    expect((await okPromise).json).toEqual({ status: "OK!" });
 
-    // 3C. Runtime-only config over MQTT must reply ACK on stem/device/.../config (no echo!)
-    const rtCid = `t_rt_${Date.now()}`;
-    const rtAckPromise = waitForMqttMessage(
+    const errPortPromise = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.cid === rtCid
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.status === "ERROR"
     );
     extClient.publish(
       "stem/gateway/STEM-ENV-01/config",
-      JSON.stringify({ cid: rtCid, intervalS: 10, lcdGreet: "Tram KHTN 8" }),
+      JSON.stringify({ port: 9, topic: "stem/gateway/dev_09", key: "status" }),
       { qos: 1 }
     );
-    const rtAck = await rtAckPromise;
-    expect(rtAck.json.ok).toBe(1);
+    expect((await errPortPromise).json).toEqual({ status: "ERROR" });
 
-    // 3D. Duplicate (topic, key) must be rejected with TOPIC_KEY_CONFLICT
-    const dupCid = `t_dup_${Date.now()}`;
-    const dupAckPromise = waitForMqttMessage(
+    const errDupPromise = waitForMqttMessage(
       extClient,
-      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.cid === dupCid
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.status === "ERROR"
     );
     extClient.publish(
       "stem/gateway/STEM-ENV-01/config",
-      JSON.stringify({ cid: dupCid, port: 5, topic: "stem/gateway/dev_01", key: "status" }),
+      JSON.stringify({ port: 5, topic: "stem/gateway/dev_01", key: "status" }),
       { qos: 1 }
     );
-    const dupAck = await dupAckPromise;
-    expect(dupAck.json).toEqual({ cid: dupCid, ok: 0, err: "TOPIC_KEY_CONFLICT" });
+    expect((await errDupPromise).json).toEqual({ status: "ERROR" });
+
+    const errJsonPromise = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.status === "ERROR"
+    );
+    extClient.publish("stem/gateway/STEM-ENV-01/config", "{broken_json", { qos: 1 });
+    expect((await errJsonPromise).json).toEqual({ status: "ERROR" });
+  });
+
+  it("7.4 — Packet 4 (scan) & Packet 5 (infor): returns port_1..port_8 on /scan, flat object for port:1 and 8-element array for port:0 on /infor, with ZERO individual dev_01..dev_08 spam", async () => {
+    const scanPromise = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/scan" && Boolean(json?.port_1)
+    );
+    extClient.publish("stem/gateway/STEM-ENV-01/scan", "{}", { qos: 1 });
+    const scan = await scanPromise;
+    expect(Object.keys(scan.json)).toEqual([
+      "port_1", "port_2", "port_3", "port_4", "port_5", "port_6", "port_7", "port_8"
+    ]);
+
+    const infOnePromise = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/infor" && !Array.isArray(json) && json?.port === 1
+    );
+    extClient.publish("stem/gateway/STEM-ENV-01/infor", JSON.stringify({ port: 1 }), { qos: 1 });
+    const infOne = await infOnePromise;
+    expect(infOne.json).toMatchObject({
+      port: 1,
+      name: "Quạt lọc khí",
+      topic: "stem/gateway/dev_01",
+      key: "status",
+      status: 0
+    });
+
+    const infAllPromise = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/infor" && Array.isArray(json) && json.length === 8
+    );
+    extClient.publish("stem/gateway/STEM-ENV-01/infor", JSON.stringify({ port: 0 }), { qos: 1 });
+    const infAll = await infAllPromise;
+    expect(infAll.json[0]).toMatchObject({ port: 1, key: "status" });
+    expect(infAll.json[7]).toMatchObject({ port: 8, key: "status" });
+
+    // Confirm ZERO separate dev_01..dev_08 or /state or /ack packets were emitted
+    expect(unexpectedTopics).toEqual([]);
+  });
+
+  it("7.5 — Dynamic Key change & periodic 1-packet auto-push on stem/device/{id}/infor", async () => {
+    const okP = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) => topic === "stem/device/STEM-ENV-01/config" && json?.status === "OK!"
+    );
+    const mergedNewKeyP = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.find((r) => r.port === 1)?.key === "fan-power" &&
+        json.find((r) => r.port === 1)?.["fan-power"] !== undefined
+    );
+    extClient.publish(
+      "stem/gateway/STEM-ENV-01/config",
+      JSON.stringify({ port: 1, topic: "stem/gateway/dev_01", key: "fan-power" }),
+      { qos: 1 }
+    );
+    const [okMsg, mergedMsg] = await Promise.all([okP, mergedNewKeyP]);
+    expect(okMsg.json).toEqual({ status: "OK!" });
+    expect(mergedMsg.json.find((r) => r.port === 1)).toMatchObject({
+      port: 1,
+      key: "fan-power",
+      "fan-power": 0
+    });
+
+    // Control with custom key {"port":1,"fan-power":1}
+    const setResP = waitForMqttMessage(
+      extClient,
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.find((r) => r.port === 1)?.["fan-power"] === 1
+    );
+    extClient.publish(
+      "stem/gateway/STEM-ENV-01/set",
+      JSON.stringify({ port: 1, "fan-power": 1 }),
+      { qos: 1 }
+    );
+    await setResP;
+
+    // Set intervalS = 1s and confirm single merged packet pushes automatically even with unchanged values
+    await fetch(`http://127.0.0.1:${srv.httpPort}/api/middleware/config/runtime`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ intervalS: 1 })
+    });
+    const periodicMerged = await waitForMqttMessage(
+      extClient,
+      ({ topic, json }) =>
+        topic === "stem/device/STEM-ENV-01/infor" &&
+        Array.isArray(json) &&
+        json.length === 8 &&
+        json.find((r) => r.port === 1)?.["fan-power"] === 1,
+      4000
+    );
+    expect(periodicMerged.json).toHaveLength(8);
+
+    // Restore default intervalS = 10 & key = "status"
+    await fetch(`http://127.0.0.1:${srv.httpPort}/api/middleware/config/runtime`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ intervalS: 10 })
+    });
+    extClient.publish(
+      "stem/gateway/STEM-ENV-01/config",
+      JSON.stringify({ port: 1, topic: "stem/gateway/dev_01", key: "status" }),
+      { qos: 1 }
+    );
   });
 });

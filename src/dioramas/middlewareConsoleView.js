@@ -1439,6 +1439,14 @@ export function renderMiddlewareConsole(container, { navigate, initialSection = 
     scheduleSseFlush();
   });
 
+  const unsubCfg = sseClient.on("middleware.config.updated", (nextCfg) => {
+    if (!nextCfg) return;
+    syncFromConfig(nextCfg, { forceOverwriteDrafts: false });
+    if (state.section === "config" && getTotalUnsavedChanges() === 0 && !state.saving) {
+      render();
+    }
+  });
+
   render();
   fetchAllData();
 
@@ -1454,5 +1462,6 @@ export function renderMiddlewareConsole(container, { navigate, initialSection = 
     container.removeEventListener("toggle", onToggle, true);
     unsubDev();
     unsubGw();
+    unsubCfg();
   };
 }
